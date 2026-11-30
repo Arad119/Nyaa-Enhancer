@@ -19,6 +19,7 @@
     "*://*.nyaa.land/*",
     "*://*.nyaa.digital/*",
     "*://*.ny.iss.one/*",
+    "*://*.nyaa.media/*",
     "*://*.animetosho.net/*",
     "*://*.amenzb.moe/*",
     "*://*.nekobt.to/*",
@@ -43,7 +44,8 @@
         "*://*.nyaa.ink/*",
         "*://*.nyaa.land/*",
         "*://*.nyaa.digital/*",
-        "*://*.ny.iss.one/*"
+        "*://*.ny.iss.one/*",
+        "*://*.nyaa.media/*"
       ],
       "css": [
         "content/styles/base.css",
@@ -70,7 +72,8 @@
         "*://*.nyaa.ink/*",
         "*://*.nyaa.land/*",
         "*://*.nyaa.digital/*",
-        "*://*.ny.iss.one/*"
+        "*://*.ny.iss.one/*",
+        "*://*.nyaa.media/*"
       ],
       "js": ["content/loader.js"]
     }
@@ -90,7 +93,8 @@
         "*://*.nyaa.ink/*",
         "*://*.nyaa.land/*",
         "*://*.nyaa.digital/*",
-        "*://*.ny.iss.one/*"
+        "*://*.ny.iss.one/*",
+        "*://*.nyaa.media/*"
       ]
     }
   ],

@@ -447,6 +447,7 @@ _Backup & Reset:_
 - nyaa.land
 - nyaa.digital
 - ny.iss.one
+- nyaa.media
 
 Look for the green "On" badge in your browser toolbar to confirm the extension is active for the current site.
 

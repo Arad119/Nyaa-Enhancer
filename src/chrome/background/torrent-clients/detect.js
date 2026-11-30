@@ -1,5 +1,5 @@
 export function normalizeUrl(url) {
-  return url ? url.trim() : "";
+  return url ? url.trim().replace(/\/+$/, "") : "";
 }
 
 export function extractInfohash(magnetUrl) {
@@ -15,6 +15,7 @@ export function detectClientFromHtml(html) {
   const h = html.toLowerCase();
   if (
     h.includes("transmission web interface") ||
+    h.includes("transmission web control") ||
     h.includes("transmission-app")
   ) {
     return "transmission";

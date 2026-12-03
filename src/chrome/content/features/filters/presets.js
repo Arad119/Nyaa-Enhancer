@@ -27,6 +27,15 @@ export const FILTER_PRESET_KEYS = [
   "uploadDateFilterTo",
   "historyHideFilterEnabled",
   "historyHideActions",
+  "resolutionFilterEnabled",
+  "resolutionFilterValues",
+  "codecFilterEnabled",
+  "codecFilterValues",
+  "releaseGroupFilterEnabled",
+  "releaseGroupFilterMode",
+  "releaseGroupFilterGroups",
+  "duplicateFilterEnabled",
+  "duplicateFilterMode",
 ];
 
 export const FILTER_PRESETS_MAX = 20;

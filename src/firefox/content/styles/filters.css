@@ -144,19 +144,34 @@ body:not(.dark) .ne-filters-panel__body {
 .ne-filters-panel__toggles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
-  padding: 14px 0;
+  gap: 4px 24px;
+  margin: 0 -8px;
+  padding: 12px 0;
 }
 
+/* The switch sits before its label so the two columns don't run into each
+   other (a right-aligned switch ended up next to the other column's label). */
 .ne-filters-panel__toggle-item {
   display: flex;
+  flex-direction: row-reverse;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 10px;
   min-width: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+
+.ne-filters-panel__toggle-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+body:not(.dark) .ne-filters-panel__toggle-item:hover {
+  background: #eef1f5;
 }
 
 .ne-filters-panel__toggle-label {
+  min-width: 0;
   font-size: 13px;
   color: #ccc;
   line-height: 1.3;
@@ -207,7 +222,7 @@ body:not(.dark) .ne-filters-panel__toggle[aria-checked="true"] {
 
 .ne-filters-panel__section {
   min-width: 0;
-  padding: 10px 12px 12px;
+  padding: 12px 14px 14px;
   border: 1px solid #3a3a3a;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.14);
@@ -221,14 +236,22 @@ body:not(.dark) .ne-filters-panel__section {
 .ne-filters-panel__options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding-bottom: 4px;
+  align-items: start;
+  gap: 12px;
+}
+
+/* Set by neLayoutFilterCards: rows of 2px, each card spanning its own height
+   plus the 12px gap (keep both numbers in step with the script). */
+.ne-filters-panel__options--masonry {
+  grid-auto-rows: 2px;
+  row-gap: 0;
 }
 
 .ne-filters-panel__section-title {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.3;
   color: #ddd;
 }
 
@@ -237,10 +260,10 @@ body:not(.dark) .ne-filters-panel__section-title {
 }
 
 .ne-filters-panel__section-desc {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   font-size: 12px;
   color: #999;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
 body:not(.dark) .ne-filters-panel__section-desc {
@@ -309,14 +332,10 @@ body:not(.dark) .ne-filters-panel__keyword-add:hover:not(:disabled) {
   cursor: not-allowed;
 }
 
-.ne-filters-panel__keyword-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 4px;
-}
-
 .ne-filters-panel__keyword-remove-all {
-  padding: 4px 0;
+  flex-shrink: 0;
+  padding: 0;
+  line-height: 1.3;
   border: none;
   background: none;
   color: #e57373;
@@ -334,13 +353,19 @@ body:not(.dark) .ne-filters-panel__keyword-remove-all {
 
 .ne-filters-panel__keyword-remove-all:disabled {
   cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* Nothing to remove yet: keep the space but hide the button. */
+.ne-filters-panel__section:has(.ne-filters-panel__empty-keywords) .ne-filters-panel__keyword-remove-all {
+  visibility: hidden;
 }
 
 .ne-filters-panel__keywords-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 10px;
   max-height: 88px;
   overflow-y: auto;
 }
@@ -420,7 +445,7 @@ body:not(.dark) .ne-filters-panel__keyword-remove:hover:not(:disabled) {
 .ne-filters-panel__file-size-inputs {
   display: flex;
   gap: 12px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .ne-filters-panel__file-size-field {
@@ -430,8 +455,9 @@ body:not(.dark) .ne-filters-panel__keyword-remove:hover:not(:disabled) {
 
 .ne-filters-panel__file-size-field label {
   display: block;
-  margin-bottom: 4px;
+  margin: 0 0 4px;
   font-size: 11px;
+  font-weight: 600;
   color: #aaa;
 }
 
@@ -481,7 +507,7 @@ body:not(.dark) .ne-filters-panel__file-size-value-row select {
 .ne-filters-panel__file-size-slider {
   position: relative;
   height: 24px;
-  margin: 8px 0;
+  margin: 6px 0;
 }
 
 .ne-filters-panel__file-size-track {
@@ -633,8 +659,9 @@ body:not(.dark) .ne-filters-panel__completed-row input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 0;
-  padding: 5px 10px;
+  min-width: 44px;
+  min-height: 30px;
+  padding: 5px 11px;
   border: 1px solid #555;
   border-radius: 4px;
   background: #232327;
@@ -694,6 +721,12 @@ body:not(.dark) .ne-filters-panel__date-option:focus-visible {
   font-weight: 600;
   color: #ddd;
   line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Release groups: mode buttons, then the input row. */
+.ne-filters-panel__date-options + .ne-filters-panel__keyword-input-row {
+  margin-top: 10px;
 }
 
 body:not(.dark) .ne-filters-panel__date-option-label {
@@ -707,8 +740,8 @@ body:not(.dark) .ne-filters-panel__date-option-label {
 .ne-filters-panel__custom-dates {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .ne-filters-panel__custom-dates label {
@@ -716,6 +749,7 @@ body:not(.dark) .ne-filters-panel__date-option-label {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  margin: 0;
   font-size: 11px;
   font-weight: 600;
   color: #aaa;
@@ -767,7 +801,7 @@ body:not(.dark) .ne-filters-panel__custom-dates input[type="date"]:focus {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .ne-filters-panel__section-head .ne-filters-panel__section-title {
@@ -819,6 +853,8 @@ body:not(.dark) .ne-filters-panel__mode-option[aria-pressed="true"] {
 
 .ne-filters-panel__seeders-row label,
 .ne-filters-panel__seeders-suffix {
+  margin: 0;
+  font-weight: 400;
   font-size: 13px;
   color: #ccc;
   line-height: 1.3;
@@ -863,7 +899,7 @@ body:not(.dark) .ne-filters-panel__seeders-row input:focus {
 
 .ne-filters-panel__presets {
   margin-top: 12px;
-  padding: 10px 12px 12px;
+  padding: 12px 14px 14px;
   border: 1px solid #3a3a3a;
   border-radius: 6px;
   background: rgba(0, 0, 0, 0.14);
@@ -879,7 +915,7 @@ body:not(.dark) .ne-filters-panel__presets {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .ne-filters-panel__presets-head .ne-filters-panel__section-title {
@@ -1041,8 +1077,8 @@ body:not(.dark) .ne-filters-panel__preset-icon:hover:not(:disabled) {
   }
 
   .ne-filters-panel__section-head {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-wrap: wrap;
+    row-gap: 6px;
   }
 
   .ne-filters-panel__file-size-inputs {
@@ -1326,4 +1362,93 @@ body:not(.dark) [aria-checked="mixed"] > .ne-filters-panel__cat-check {
     flex-direction: row;
     align-items: center;
   }
+}
+
+/* ── Older version / duplicate badges on torrent rows ─────────────────────── */
+
+.ne-dup-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  border: 1px dashed #b0892f;
+  color: #b0892f;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.ne-dup-badge--duplicate {
+  border-color: #888;
+  color: #888;
+}
+
+body.dark .ne-dup-badge--older {
+  border-color: #e0b35a;
+  color: #e0b35a;
+}
+
+.ne-filters-panel__section-desc code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(127, 127, 127, 0.18);
+  color: inherit;
+  font-size: 0.95em;
+}
+
+.ne-filters-panel__preset-editor[hidden] {
+  display: none;
+}
+
+/* ── Regex tester: live hint and per-entry match counts ───────────────────── */
+
+.ne-filters-panel__match-hint {
+  min-height: 0;
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #8fb3d9;
+}
+
+.ne-filters-panel__match-hint:empty {
+  display: none;
+}
+
+body:not(.dark) .ne-filters-panel__match-hint {
+  color: #2a6fb0;
+}
+
+.ne-filters-panel__match-hint.is-error {
+  color: #ff7b7b;
+}
+
+body:not(.dark) .ne-filters-panel__match-hint.is-error {
+  color: #c62828;
+}
+
+.ne-filters-panel__keyword-count {
+  flex-shrink: 0;
+  min-width: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 8px;
+  background: rgba(93, 173, 226, 0.18);
+  color: #8fc9f0;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  cursor: help;
+}
+
+body:not(.dark) .ne-filters-panel__keyword-count {
+  background: rgba(51, 122, 183, 0.12);
+  color: #2a6fb0;
+}
+
+.ne-filters-panel__keyword-count.is-zero {
+  background: rgba(127, 127, 127, 0.16);
+  color: #999;
 }

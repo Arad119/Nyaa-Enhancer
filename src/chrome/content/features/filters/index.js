@@ -19,6 +19,17 @@ import {
   toggleCategorySelection,
 } from "./categories.js";
 import {
+  CODEC_OPTIONS,
+  RESOLUTION_OPTIONS,
+  findReplacedReleases,
+  getTitleCodec,
+  getTitleReleaseGroup,
+  getTitleResolution,
+  keywordMatchesTitle,
+  regexKeywordError,
+  releaseGroupsMatch,
+} from "../../core/release.js";
+import {
   FILTER_PRESETS_MAX,
   addFilterPreset,
   findMatchingFilterPreset,
@@ -222,12 +233,122 @@ export function neKeywordList(prefs, kind) {
   return Array.isArray(list) ? list : [];
 }
 
+// Entries written as /pattern/ are regular expressions; others plain text.
 export function titleMatchesAnyKeyword(title, keywords) {
   if (!keywords?.length) return false;
-  const hay = (title || "").toLowerCase();
-  return keywords.some((keyword) =>
-    hay.includes(String(keyword).toLowerCase()),
-  );
+  return keywords.some((keyword) => keywordMatchesTitle(keyword, title));
+}
+
+export const RELEASE_GROUP_FILTER_MODES = ["exclude", "include"];
+export const DUPLICATE_FILTER_MODES = ["hide", "mark"];
+
+function selectedOptionIds(values, options) {
+  const ids = new Set(options.map((option) => option.id));
+  return Array.isArray(values) ? values.filter((value) => ids.has(value)) : [];
+}
+
+export function failsResolutionFilter(prefs, title) {
+  if (!prefs.resolutionFilterEnabled) return false;
+  const selected = selectedOptionIds(prefs.resolutionFilterValues, RESOLUTION_OPTIONS);
+  return selected.length > 0 && !selected.includes(getTitleResolution(title));
+}
+
+export function failsCodecFilter(prefs, title) {
+  if (!prefs.codecFilterEnabled) return false;
+  const selected = selectedOptionIds(prefs.codecFilterValues, CODEC_OPTIONS);
+  return selected.length > 0 && !selected.includes(getTitleCodec(title));
+}
+
+function groupMatchesEntry(group, entry) {
+  if (/^\/.+\/[a-z]*$/s.test(String(entry).trim())) {
+    return !!group && keywordMatchesTitle(entry, group);
+  }
+  return releaseGroupsMatch(group, entry);
+}
+
+export function failsReleaseGroupFilter(prefs, title) {
+  if (!prefs.releaseGroupFilterEnabled) return false;
+  const groups = Array.isArray(prefs.releaseGroupFilterGroups)
+    ? prefs.releaseGroupFilterGroups
+    : [];
+  if (!groups.length) return false;
+  const group = getTitleReleaseGroup(title);
+  const listed = groups.some((entry) => groupMatchesEntry(group, entry));
+  return prefs.releaseGroupFilterMode === "include" ? !listed : listed;
+}
+
+// Title and size rules from the Filters panel, for torrents that are not on
+// the page (keyword and user monitors use this). Returns the names of the
+// rules a torrent fails, so monitors can say why they held it back.
+export function getTitleAndSizeFilterFailures(item, prefs) {
+  const title = item?.title || "";
+  const reasons = [];
+  if (
+    prefs.blockKeywordsFilterEnabled &&
+    titleMatchesAnyKeyword(title, neKeywordList(prefs, "block"))
+  ) {
+    reasons.push("blocked keyword");
+  }
+  if (prefs.requireKeywordsFilterEnabled) {
+    const required = neKeywordList(prefs, "require");
+    if (required.length && !titleMatchesAnyKeyword(title, required)) {
+      reasons.push("missing a required keyword");
+    }
+  }
+  if (failsResolutionFilter(prefs, title)) reasons.push("resolution");
+  if (failsCodecFilter(prefs, title)) reasons.push("codec");
+  if (failsReleaseGroupFilter(prefs, title)) reasons.push("release group");
+  if (
+    prefs.fileSizeFilterEnabled &&
+    Number(item?.sizeBytes) > 0 &&
+    !isInFileSizeFilterRange(Number(item.sizeBytes), prefs)
+  ) {
+    reasons.push("file size");
+  }
+  return reasons;
+}
+
+export function passesTitleAndSizeFilters(item, prefs) {
+  return getTitleAndSizeFilterFailures(item, prefs).length === 0;
+}
+
+// ── Duplicates and older versions ───────────────────────────────────────────
+
+export const NE_DUP_BADGE_CLASS = "ne-dup-badge";
+
+// Map(row → "older" | "duplicate") for rows a newer or equal release on this
+// page replaces.
+export function findReplacedRows(rows) {
+  const items = rows.map((row) => ({
+    row,
+    title: getTitleFromRow(row) || "",
+    id: getTorrentIdFromRow(row),
+  }));
+  const replaced = findReplacedReleases(items);
+  const byRow = new Map();
+  for (const [item, reason] of replaced) byRow.set(item.row, reason);
+  return byRow;
+}
+
+function setDuplicateBadge(row, reason) {
+  const cell = row.querySelector('td[colspan="2"]');
+  const existing = cell?.querySelector(`.${NE_DUP_BADGE_CLASS}`);
+  if (!reason) {
+    existing?.remove();
+    return;
+  }
+  if (!cell) return;
+  const text = reason === "older" ? "Older version" : "Duplicate";
+  if (existing?.textContent === text) return;
+  existing?.remove();
+  const badge = document.createElement("span");
+  badge.className = `${NE_DUP_BADGE_CLASS} ${NE_DUP_BADGE_CLASS}--${reason}`;
+  badge.textContent = text;
+  badge.title =
+    reason === "older"
+      ? "A newer version of this release is on this page"
+      : "The same release was uploaded again; the newest upload is kept";
+  cell.appendChild(badge);
 }
 
 export function failsKeywordFilter(prefs, title) {
@@ -284,6 +405,12 @@ export function getActiveFilterLabels(prefs) {
   if (prefs.completedDownloadsFilterEnabled) labels.push("completed downloads");
   if (prefs.uploadDateFilterEnabled) labels.push("upload date");
   if (prefs.historyHideFilterEnabled) labels.push("history");
+  if (prefs.resolutionFilterEnabled) labels.push("resolution");
+  if (prefs.codecFilterEnabled) labels.push("codec");
+  if (prefs.releaseGroupFilterEnabled) labels.push("release group");
+  if (prefs.duplicateFilterEnabled && prefs.duplicateFilterMode !== "mark") {
+    labels.push("duplicates");
+  }
   return labels;
 }
 
@@ -325,6 +452,14 @@ export function shouldHideRowByFilters(row, prefs, historyIndex = null) {
   }
 
   if (
+    failsResolutionFilter(prefs, title) ||
+    failsCodecFilter(prefs, title) ||
+    failsReleaseGroupFilter(prefs, title)
+  ) {
+    return true;
+  }
+
+  if (
     prefs.fileSizeFilterEnabled &&
     !isInFileSizeFilterRange(sizeInBytes, prefs)
   ) {
@@ -362,12 +497,20 @@ export async function applyAllTorrentFilters({ notify = false } = {}) {
   let newlyHidden = 0;
   let totalHidden = 0;
   const newlyVisibleForAt = [];
+  const dataRows = Array.from(rows).filter(isNyaaTorrentDataRow);
+  const replacedRows = prefs.duplicateFilterEnabled
+    ? findReplacedRows(dataRows)
+    : new Map();
+  const hideReplaced =
+    prefs.duplicateFilterEnabled && prefs.duplicateFilterMode !== "mark";
 
-  rows.forEach((row) => {
-    if (!isNyaaTorrentDataRow(row)) return;
+  dataRows.forEach((row) => {
+    const replacedReason = replacedRows.get(row) || null;
+    setDuplicateBadge(row, hideReplaced ? null : replacedReason);
 
     const wasVisible = row.style.display !== "none";
     const shouldHide =
+      (hideReplaced && !!replacedReason) ||
       shouldHideRowByFilters(row, prefs, historyIndex) ||
       shouldHideRowByQuickSearch(row, qsOptions);
 
@@ -399,6 +542,7 @@ export async function applyAllTorrentFilters({ notify = false } = {}) {
   }
 
   syncSelectionToVisibleRows();
+  neRefreshKeywordCounts();
   return { newlyHidden, totalHidden };
 }
 
@@ -650,6 +794,162 @@ export function neSetHistoryHideControlsEnabled(enabled) {
   container.classList.toggle("disabled", !enabled);
 }
 
+// Option chips (resolution, codec, group mode, duplicate mode) share the
+// date-option look: buttons with aria-pressed inside a section container.
+export function neSetChipSelection(attr, values) {
+  const selected = new Set(Array.isArray(values) ? values : [values]);
+  document.querySelectorAll(`.ne-filters-panel [${attr}]`).forEach((button) => {
+    button.setAttribute("aria-pressed", String(selected.has(button.getAttribute(attr))));
+  });
+}
+
+export function neSetSectionControlsEnabled(containerId, enabled) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.querySelectorAll("button, input, select").forEach((el) => {
+    el.disabled = !enabled;
+  });
+  container.classList.toggle("disabled", !enabled);
+}
+
+// ── Match counts (regex tester) ─────────────────────────────────────────────
+// Every torrent on the page counts, including ones a filter already hides,
+// so a blocked keyword still shows how much it catches.
+
+function pageTitles() {
+  return Array.from(document.querySelectorAll("table.torrent-list tbody tr"))
+    .filter(isNyaaTorrentDataRow)
+    .map((row) => getTitleFromRow(row) || "");
+}
+
+export function countKeywordMatches(keyword, kind, titles = pageTitles()) {
+  if (kind === "group") {
+    return titles.filter((title) => groupMatchesEntry(getTitleReleaseGroup(title), keyword)).length;
+  }
+  return titles.filter((title) => keywordMatchesTitle(keyword, title)).length;
+}
+
+function matchCountText(count, total) {
+  return `${count} of ${total} torrent${total === 1 ? "" : "s"} on this page`;
+}
+
+// Live hint under a keyword input: what the typed entry matches, or why the
+// regular expression is invalid.
+export function neUpdateKeywordInputHint(input, hint, kind) {
+  if (!input || !hint) return;
+  const value = input.value.trim();
+  if (!value) {
+    hint.textContent = "";
+    hint.classList.remove("is-error");
+    return;
+  }
+  const error = regexKeywordError(value);
+  if (error) {
+    hint.textContent = `Invalid regular expression: ${error}`;
+    hint.classList.add("is-error");
+    return;
+  }
+  const titles = pageTitles();
+  hint.classList.remove("is-error");
+  hint.textContent = `Matches ${matchCountText(countKeywordMatches(value, kind, titles), titles.length)}`;
+}
+
+function setEntryCount(item, entry, kind, titles) {
+  let chip = item.querySelector(".ne-filters-panel__keyword-count");
+  if (!chip) {
+    chip = document.createElement("span");
+    chip.className = "ne-filters-panel__keyword-count";
+    item.querySelector(".ne-filters-panel__keyword-text").after(chip);
+  }
+  const count = countKeywordMatches(entry, kind, titles);
+  chip.textContent = String(count);
+  chip.title = `Matches ${matchCountText(count, titles.length)}`;
+  chip.classList.toggle("is-zero", count === 0);
+}
+
+// Refreshes the counts next to each keyword and group (after rows load).
+export function neRefreshKeywordCounts() {
+  if (!document.querySelector(".ne-filters-panel")) return;
+  const titles = pageTitles();
+  const lists = [
+    ["ne-block-keywords-list", "title"],
+    ["ne-require-keywords-list", "title"],
+    ["ne-release-groups-list", "group"],
+  ];
+  for (const [id, kind] of lists) {
+    document
+      .querySelectorAll(`#${id} .ne-filters-panel__keyword-item`)
+      .forEach((item) => setEntryCount(item, item.dataset.entry, kind, titles));
+  }
+}
+
+export function neDisplayReleaseGroups(groups) {
+  const list = document.getElementById("ne-release-groups-list");
+  if (!list) return;
+  list.innerHTML = "";
+  const entries = Array.isArray(groups) ? groups : [];
+  if (!entries.length) {
+    const empty = document.createElement("p");
+    empty.className = "ne-filters-panel__empty-keywords";
+    empty.textContent = "No groups added yet.";
+    list.appendChild(empty);
+  }
+  entries.forEach((group) => {
+    const item = document.createElement("div");
+    item.className = "ne-filters-panel__keyword-item";
+    item.innerHTML = `
+      <span class="ne-filters-panel__keyword-text"></span>
+      <button type="button" class="ne-filters-panel__keyword-remove" title="Remove group">×</button>
+    `;
+    item.querySelector(".ne-filters-panel__keyword-text").textContent = group;
+    item.dataset.entry = group;
+    item
+      .querySelector(".ne-filters-panel__keyword-remove")
+      .addEventListener("click", () => neRemoveReleaseGroup(group));
+    list.appendChild(item);
+  });
+  neRefreshKeywordCounts();
+  const container = document.getElementById("ne-releaseGroupContainer");
+  if (container?.classList.contains("disabled")) {
+    container.querySelectorAll("button, input, select").forEach((el) => {
+      el.disabled = true;
+    });
+  }
+}
+
+export async function neAddReleaseGroup() {
+  const input = document.getElementById("ne-release-group-input");
+  const value = input?.value.trim();
+  if (!value) return;
+  const regexError = regexKeywordError(value);
+  if (regexError) {
+    showNotification(`Invalid regular expression: ${regexError}`, false);
+    return;
+  }
+  const prefs = await loadStoredPreferences();
+  const current = Array.isArray(prefs.releaseGroupFilterGroups)
+    ? prefs.releaseGroupFilterGroups
+    : [];
+  if (current.some((group) => group.toLowerCase() === value.toLowerCase())) {
+    input.value = "";
+    return;
+  }
+  const groups = [...current, value];
+  if (!(await neSaveFilterSetting("releaseGroupFilterGroups", groups))) return;
+  input.value = "";
+  neUpdateKeywordInputHint(input, document.getElementById("ne-release-group-input-hint"), "group");
+  neDisplayReleaseGroups(groups);
+}
+
+export async function neRemoveReleaseGroup(groupToRemove) {
+  const prefs = await loadStoredPreferences();
+  const groups = (prefs.releaseGroupFilterGroups || []).filter(
+    (group) => group !== groupToRemove,
+  );
+  if (!(await neSaveFilterSetting("releaseGroupFilterGroups", groups))) return;
+  neDisplayReleaseGroups(groups);
+}
+
 function neCategoryFilterNote(state, groups) {
   const pageLabel = findCategoryLabel(groups, state.pageCategory);
   if (state.paused === "subcategory") {
@@ -826,6 +1126,10 @@ export function neCountActiveFilters(prefs) {
   if (prefs.completedDownloadsFilterEnabled) count++;
   if (prefs.uploadDateFilterEnabled) count++;
   if (prefs.historyHideFilterEnabled) count++;
+  if (prefs.resolutionFilterEnabled) count++;
+  if (prefs.codecFilterEnabled) count++;
+  if (prefs.releaseGroupFilterEnabled) count++;
+  if (prefs.duplicateFilterEnabled) count++;
   return count;
 }
 
@@ -841,6 +1145,10 @@ export async function resetAllTorrentFilters() {
       completedDownloadsFilterEnabled: false,
       uploadDateFilterEnabled: false,
       historyHideFilterEnabled: false,
+      resolutionFilterEnabled: false,
+      codecFilterEnabled: false,
+      releaseGroupFilterEnabled: false,
+      duplicateFilterEnabled: false,
     });
   } catch {
     return false;
@@ -1087,8 +1395,12 @@ export function neWireKeywordList(kind) {
   document
     .getElementById(addId)
     ?.addEventListener("click", () => neAddFilterKeyword(kind));
-  document.getElementById(inputId)?.addEventListener("keypress", (event) => {
+  const input = document.getElementById(inputId);
+  input?.addEventListener("keypress", (event) => {
     if (event.key === "Enter") neAddFilterKeyword(kind);
+  });
+  input?.addEventListener("input", () => {
+    neUpdateKeywordInputHint(input, document.getElementById(`${inputId}-hint`), "title");
   });
   document
     .getElementById(removeAllId)
@@ -1157,11 +1469,13 @@ export function neDisplayFilterKeywords(kind, keywords) {
       <button type="button" class="ne-filters-panel__keyword-remove" title="Remove keyword">×</button>
     `;
     item.querySelector(".ne-filters-panel__keyword-text").textContent = keyword;
+    item.dataset.entry = keyword;
     item
       .querySelector(".ne-filters-panel__keyword-remove")
       .addEventListener("click", () => neRemoveFilterKeyword(kind, keyword));
     keywordsList.appendChild(item);
   });
+  neRefreshKeywordCounts();
 
   const container = document.getElementById(containerId);
   if (container?.classList.contains("disabled")) {
@@ -1186,6 +1500,12 @@ export async function neAddFilterKeyword(kind) {
     return;
   }
 
+  const regexError = regexKeywordError(keyword);
+  if (regexError) {
+    showNotification(`Invalid regular expression: ${regexError}`, false);
+    return;
+  }
+
   const keywords = [...current, keyword];
   try {
     await savePreferences({ [prefKey]: keywords });
@@ -1193,6 +1513,7 @@ export async function neAddFilterKeyword(kind) {
     return;
   }
   input.value = "";
+  neUpdateKeywordInputHint(input, document.getElementById(`${inputId}-hint`), "title");
   neDisplayFilterKeywords(kind, keywords);
   await applyAllTorrentFilters({ notify: true });
 }
@@ -1372,12 +1693,64 @@ export async function neSyncFiltersPanelFromPrefs(prefs) {
   neSetUploadDateControlsEnabled(prefs.uploadDateFilterEnabled);
   neSetHistoryHideActionSelection(prefs.historyHideActions);
   neSetHistoryHideControlsEnabled(prefs.historyHideFilterEnabled);
+  neSyncQualityFiltersFromPrefs(prefs);
   neUpdateActiveFilterBadge(prefs);
   await neRenderFilterPresets(normalizeFilterPresets(prefs.filterPresets), prefs);
 }
 
+export function neSyncQualityFiltersFromPrefs(prefs) {
+  neSetFilterToggleState("resolutionFilter", prefs.resolutionFilterEnabled);
+  neSetFilterToggleState("codecFilter", prefs.codecFilterEnabled);
+  neSetFilterToggleState("releaseGroupFilter", prefs.releaseGroupFilterEnabled);
+  neSetFilterToggleState("duplicateFilter", prefs.duplicateFilterEnabled);
+  neSetChipSelection("data-ne-resolution", prefs.resolutionFilterValues || []);
+  neSetChipSelection("data-ne-codec", prefs.codecFilterValues || []);
+  neSetChipSelection(
+    "data-ne-group-mode",
+    prefs.releaseGroupFilterMode === "include" ? "include" : "exclude",
+  );
+  neSetChipSelection(
+    "data-ne-duplicate-mode",
+    prefs.duplicateFilterMode === "mark" ? "mark" : "hide",
+  );
+  neSetSectionControlsEnabled("ne-resolutionContainer", !!prefs.resolutionFilterEnabled);
+  neSetSectionControlsEnabled("ne-codecContainer", !!prefs.codecFilterEnabled);
+  neSetSectionControlsEnabled("ne-releaseGroupContainer", !!prefs.releaseGroupFilterEnabled);
+  neSetSectionControlsEnabled("ne-duplicateContainer", !!prefs.duplicateFilterEnabled);
+  neDisplayReleaseGroups(prefs.releaseGroupFilterGroups || []);
+}
+
 export function removeFiltersPanel() {
   document.querySelector(".ne-filters-panel")?.remove();
+}
+
+// Masonry layout for the option cards. The grid has small fixed rows, and each
+// card spans as many as its own height needs, so a short card no longer leaves
+// a hole beside a tall one: the next card moves up into the space. Cards still
+// go left to right in page order. Without this the grid falls back to plain rows.
+const NE_FILTER_CARD_ROW = 2;
+const NE_FILTER_CARD_GAP = 12;
+
+function neLayoutFilterCards(options) {
+  if (!options || typeof ResizeObserver === "undefined") return;
+  const fit = (card) => {
+    const height = card.getBoundingClientRect().height;
+    card.style.gridRowEnd = height
+      ? `span ${Math.ceil((height + NE_FILTER_CARD_GAP) / NE_FILTER_CARD_ROW)}`
+      : "";
+  };
+  const observer = new ResizeObserver((entries) => {
+    if (!options.isConnected) {
+      observer.disconnect();
+      return;
+    }
+    entries.forEach((entry) => fit(entry.target));
+  });
+  options.querySelectorAll(":scope > .ne-filters-panel__section").forEach((card) => {
+    observer.observe(card);
+    fit(card);
+  });
+  options.classList.add("ne-filters-panel__options--masonry");
 }
 
 export async function addFiltersPanel() {
@@ -1462,6 +1835,30 @@ export async function addFiltersPanel() {
             <span class="ne-filters-panel__toggle-indicator"></span>
           </button>
         </div>
+        <div class="ne-filters-panel__toggle-item">
+          <span class="ne-filters-panel__toggle-label">Filter by resolution</span>
+          <button type="button" class="ne-filters-panel__toggle" data-ne-toggle="resolutionFilter" role="switch" aria-checked="false">
+            <span class="ne-filters-panel__toggle-indicator"></span>
+          </button>
+        </div>
+        <div class="ne-filters-panel__toggle-item">
+          <span class="ne-filters-panel__toggle-label">Filter by codec</span>
+          <button type="button" class="ne-filters-panel__toggle" data-ne-toggle="codecFilter" role="switch" aria-checked="false">
+            <span class="ne-filters-panel__toggle-indicator"></span>
+          </button>
+        </div>
+        <div class="ne-filters-panel__toggle-item">
+          <span class="ne-filters-panel__toggle-label">Filter by release group</span>
+          <button type="button" class="ne-filters-panel__toggle" data-ne-toggle="releaseGroupFilter" role="switch" aria-checked="false">
+            <span class="ne-filters-panel__toggle-indicator"></span>
+          </button>
+        </div>
+        <div class="ne-filters-panel__toggle-item">
+          <span class="ne-filters-panel__toggle-label">Older versions and duplicates</span>
+          <button type="button" class="ne-filters-panel__toggle" data-ne-toggle="duplicateFilter" role="switch" aria-checked="false">
+            <span class="ne-filters-panel__toggle-indicator"></span>
+          </button>
+        </div>
       </div>
 
       <div class="ne-filters-panel__options">
@@ -1529,6 +1926,7 @@ export async function addFiltersPanel() {
 
       <div class="ne-filters-panel__section" id="ne-fileSizeRangeContainer">
         <h4 class="ne-filters-panel__section-title">File size range</h4>
+        <p class="ne-filters-panel__section-desc">Keep torrents within this size range.</p>
         <div class="ne-filters-panel__file-size-inputs">
           <div class="ne-filters-panel__file-size-field">
             <label for="ne-fileSizeMinInput">Minimum</label>
@@ -1568,29 +1966,57 @@ export async function addFiltersPanel() {
       </div>
 
       <div class="ne-filters-panel__section" id="ne-requireKeywordsContainer">
-        <h4 class="ne-filters-panel__section-title">Required keywords</h4>
-        <p class="ne-filters-panel__section-desc">Show only titles containing at least one of these words.</p>
-        <div class="ne-filters-panel__keyword-input-row">
-          <input type="text" id="ne-require-keyword-input" class="ne-filters-panel__keyword-input" placeholder="Enter keyword to require" disabled />
-          <button type="button" id="ne-add-require-keyword" class="ne-filters-panel__keyword-add" disabled>Add</button>
-        </div>
-        <div class="ne-filters-panel__keyword-actions">
+        <div class="ne-filters-panel__section-head">
+          <h4 class="ne-filters-panel__section-title">Required keywords</h4>
           <button type="button" id="ne-remove-all-require-keywords" class="ne-filters-panel__keyword-remove-all" disabled>Remove all</button>
         </div>
+        <p class="ne-filters-panel__section-desc">Show only titles containing at least one of these words. Wrap an entry in slashes for a regular expression, like <code>/S0[1-3]E\\d+/</code>.</p>
+        <div class="ne-filters-panel__keyword-input-row">
+          <input type="text" id="ne-require-keyword-input" class="ne-filters-panel__keyword-input" placeholder="Enter keyword to require" aria-describedby="ne-require-keyword-input-hint" disabled />
+          <button type="button" id="ne-add-require-keyword" class="ne-filters-panel__keyword-add" disabled>Add</button>
+        </div>
+        <p class="ne-filters-panel__match-hint" id="ne-require-keyword-input-hint" aria-live="polite"></p>
         <div id="ne-require-keywords-list" class="ne-filters-panel__keywords-list"></div>
       </div>
 
       <div class="ne-filters-panel__section" id="ne-blockKeywordsContainer">
-        <h4 class="ne-filters-panel__section-title">Blocked keywords</h4>
-        <p class="ne-filters-panel__section-desc">Hide titles containing any of these words.</p>
-        <div class="ne-filters-panel__keyword-input-row">
-          <input type="text" id="ne-block-keyword-input" class="ne-filters-panel__keyword-input" placeholder="Enter keyword to block" disabled />
-          <button type="button" id="ne-add-block-keyword" class="ne-filters-panel__keyword-add" disabled>Add</button>
-        </div>
-        <div class="ne-filters-panel__keyword-actions">
+        <div class="ne-filters-panel__section-head">
+          <h4 class="ne-filters-panel__section-title">Blocked keywords</h4>
           <button type="button" id="ne-remove-all-block-keywords" class="ne-filters-panel__keyword-remove-all" disabled>Remove all</button>
         </div>
+        <p class="ne-filters-panel__section-desc">Hide titles containing any of these words. Wrap an entry in slashes for a regular expression, like <code>/\\bv0\\b/</code>.</p>
+        <div class="ne-filters-panel__keyword-input-row">
+          <input type="text" id="ne-block-keyword-input" class="ne-filters-panel__keyword-input" placeholder="Enter keyword to block" aria-describedby="ne-block-keyword-input-hint" disabled />
+          <button type="button" id="ne-add-block-keyword" class="ne-filters-panel__keyword-add" disabled>Add</button>
+        </div>
+        <p class="ne-filters-panel__match-hint" id="ne-block-keyword-input-hint" aria-live="polite"></p>
         <div id="ne-block-keywords-list" class="ne-filters-panel__keywords-list"></div>
+      </div>
+
+      <div class="ne-filters-panel__section" id="ne-resolutionContainer">
+        <h4 class="ne-filters-panel__section-title">Resolution</h4>
+        <p class="ne-filters-panel__section-desc">Show only the resolutions you pick, read from the torrent title.</p>
+        <div class="ne-filters-panel__date-options" role="group" aria-label="Resolutions to show">
+          ${RESOLUTION_OPTIONS.map(
+            (option) => `
+          <button type="button" class="ne-filters-panel__date-option" data-ne-resolution="${option.id}" aria-pressed="false" disabled>
+            <span class="ne-filters-panel__date-option-label">${option.label}</span>
+          </button>`,
+          ).join("")}
+        </div>
+      </div>
+
+      <div class="ne-filters-panel__section" id="ne-codecContainer">
+        <h4 class="ne-filters-panel__section-title">Codec</h4>
+        <p class="ne-filters-panel__section-desc">Show only the video codecs you pick, read from the torrent title.</p>
+        <div class="ne-filters-panel__date-options" role="group" aria-label="Codecs to show">
+          ${CODEC_OPTIONS.map(
+            (option) => `
+          <button type="button" class="ne-filters-panel__date-option" data-ne-codec="${option.id}" aria-pressed="false" disabled>
+            <span class="ne-filters-panel__date-option-label">${option.label}</span>
+          </button>`,
+          ).join("")}
+        </div>
       </div>
 
       <div class="ne-filters-panel__section ne-filters-panel__history-section" id="ne-historyHideContainer">
@@ -1604,6 +2030,38 @@ export async function addFiltersPanel() {
           </button>`,
           ).join("")}
         </div>
+      </div>
+
+      <div class="ne-filters-panel__section" id="ne-duplicateContainer">
+        <h4 class="ne-filters-panel__section-title">Older versions and duplicates</h4>
+        <p class="ne-filters-panel__section-desc">When the same group's release for the same episode is on the page more than once (re-uploads, or v2, v3 and later), keep only the newest version.</p>
+        <div class="ne-filters-panel__date-options" role="radiogroup" aria-label="What to do with older versions">
+          <button type="button" class="ne-filters-panel__date-option" data-ne-duplicate-mode="hide" aria-pressed="true" disabled>
+            <span class="ne-filters-panel__date-option-label">Hide them</span>
+          </button>
+          <button type="button" class="ne-filters-panel__date-option" data-ne-duplicate-mode="mark" aria-pressed="false" disabled>
+            <span class="ne-filters-panel__date-option-label">Only mark them</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="ne-filters-panel__section" id="ne-releaseGroupContainer">
+        <h4 class="ne-filters-panel__section-title">Release groups</h4>
+        <p class="ne-filters-panel__section-desc">The group is read from the title, like <code>[SubsPlease]</code> at the start or <code>-GROUP</code> at the end. Regular expressions in slashes work here too.</p>
+        <div class="ne-filters-panel__date-options" role="radiogroup" aria-label="Release group mode">
+          <button type="button" class="ne-filters-panel__date-option" data-ne-group-mode="exclude" aria-pressed="true" disabled>
+            <span class="ne-filters-panel__date-option-label">Hide these groups</span>
+          </button>
+          <button type="button" class="ne-filters-panel__date-option" data-ne-group-mode="include" aria-pressed="false" disabled>
+            <span class="ne-filters-panel__date-option-label">Only these groups</span>
+          </button>
+        </div>
+        <div class="ne-filters-panel__keyword-input-row">
+          <input type="text" id="ne-release-group-input" class="ne-filters-panel__keyword-input" placeholder="Group name (e.g. SubsPlease)" aria-describedby="ne-release-group-input-hint" disabled />
+          <button type="button" id="ne-add-release-group" class="ne-filters-panel__keyword-add" disabled>Add</button>
+        </div>
+        <p class="ne-filters-panel__match-hint" id="ne-release-group-input-hint" aria-live="polite"></p>
+        <div id="ne-release-groups-list" class="ne-filters-panel__keywords-list"></div>
       </div>
       </div>
 
@@ -1626,6 +2084,7 @@ export async function addFiltersPanel() {
   `;
 
   tableResponsive.parentNode.insertBefore(panel, tableResponsive);
+  neLayoutFilterCards(panel.querySelector(".ne-filters-panel__options"));
   await neSyncFiltersPanelFromPrefs(prefs);
 
   panel.querySelector(".ne-filters-panel__header").addEventListener(
@@ -1674,6 +2133,55 @@ export async function addFiltersPanel() {
   });
   neWireFilterToggle("historyHideFilter", "historyHideFilterEnabled", (enabled) => {
     neSetHistoryHideControlsEnabled(enabled);
+  });
+  neWireFilterToggle("resolutionFilter", "resolutionFilterEnabled", (enabled) => {
+    neSetSectionControlsEnabled("ne-resolutionContainer", enabled);
+  });
+  neWireFilterToggle("codecFilter", "codecFilterEnabled", (enabled) => {
+    neSetSectionControlsEnabled("ne-codecContainer", enabled);
+  });
+  neWireFilterToggle("releaseGroupFilter", "releaseGroupFilterEnabled", (enabled) => {
+    neSetSectionControlsEnabled("ne-releaseGroupContainer", enabled);
+  });
+  neWireFilterToggle("duplicateFilter", "duplicateFilterEnabled", (enabled) => {
+    neSetSectionControlsEnabled("ne-duplicateContainer", enabled);
+  });
+
+  const wireMultiChips = (attr, settingKey) => {
+    panel.querySelectorAll(`[${attr}]`).forEach((button) => {
+      button.addEventListener("click", async () => {
+        const pressed = button.getAttribute("aria-pressed") === "true";
+        button.setAttribute("aria-pressed", String(!pressed));
+        const values = Array.from(
+          panel.querySelectorAll(`[${attr}][aria-pressed='true']`),
+        ).map((el) => el.getAttribute(attr));
+        await neSaveFilterSetting(settingKey, values);
+      });
+    });
+  };
+  const wireSingleChips = (attr, settingKey) => {
+    panel.querySelectorAll(`[${attr}]`).forEach((button) => {
+      button.addEventListener("click", async () => {
+        if (button.getAttribute("aria-pressed") === "true") return;
+        const value = button.getAttribute(attr);
+        neSetChipSelection(attr, value);
+        await neSaveFilterSetting(settingKey, value);
+      });
+    });
+  };
+  wireMultiChips("data-ne-resolution", "resolutionFilterValues");
+  wireMultiChips("data-ne-codec", "codecFilterValues");
+  wireSingleChips("data-ne-group-mode", "releaseGroupFilterMode");
+  wireSingleChips("data-ne-duplicate-mode", "duplicateFilterMode");
+  document
+    .getElementById("ne-add-release-group")
+    ?.addEventListener("click", neAddReleaseGroup);
+  const groupInput = document.getElementById("ne-release-group-input");
+  groupInput?.addEventListener("keypress", (event) => {
+    if (event.key === "Enter") neAddReleaseGroup();
+  });
+  groupInput?.addEventListener("input", () => {
+    neUpdateKeywordInputHint(groupInput, document.getElementById("ne-release-group-input-hint"), "group");
   });
 
   document.getElementById("ne-reset-filters")?.addEventListener("click", async (event) => {
@@ -1873,6 +2381,17 @@ export async function syncFiltersPanelUI(setting, value) {
       break;
     case "historyHideActions":
       neSetHistoryHideActionSelection(value);
+      break;
+    case "resolutionFilterEnabled":
+    case "resolutionFilterValues":
+    case "codecFilterEnabled":
+    case "codecFilterValues":
+    case "releaseGroupFilterEnabled":
+    case "releaseGroupFilterMode":
+    case "releaseGroupFilterGroups":
+    case "duplicateFilterEnabled":
+    case "duplicateFilterMode":
+      neSyncQualityFiltersFromPrefs(prefs);
       break;
     case "fileSizeMinBytes":
     case "fileSizeMaxBytes":

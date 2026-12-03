@@ -82,7 +82,7 @@ export async function addCopyButton() {
   copyAllButton.title = "Copy All";
   copyAllButton.setAttribute("aria-label", "Copy All");
   copyAllButton.innerHTML =
-    '<i class="fa fa-files-o ne-btn-icon-compact" aria-hidden="true"></i><span class="ne-btn-label">All</span>';
+    '<i class="fa fa-clipboard ne-btn-icon-compact" aria-hidden="true"></i><span class="ne-btn-label">All</span>';
   copyAllButton.addEventListener("click", copyAllMagnets);
 
   // Create the "Download Selected" button
@@ -245,6 +245,12 @@ export function setVisibleTorrentSelection(checked) {
 }
 
 export let neTorrentCheckboxLastChecked = null;
+
+// The start point for Shift-click range selection; keyboard selection sets
+// it too, so X then Shift-click selects the range between them.
+export function setTorrentCheckboxAnchor(checkbox) {
+  neTorrentCheckboxLastChecked = checkbox;
+}
 
 export function addCheckboxToTorrentRow(row, prefs) {
   if (!prefs.showButtons || !isNyaaTorrentDataRow(row)) return;

@@ -303,3 +303,289 @@
 }
 
 /* ── End qBittorrent Category/Tag Selection Modal ─────────────────────────── */
+
+/* ── Send dialog: client profiles and name ─────────────────────────────────── */
+
+.ne-send-qbt {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ne-send-qbt[hidden],
+.ne-send-qbt > [hidden] {
+  display: none;
+}
+
+.ne-send-profile__client {
+  color: #888;
+  font-size: 11px;
+}
+
+.qbt-modal-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  border-radius: 5px;
+  color: #eee;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.qbt-modal-input:focus {
+  outline: none;
+  border-color: #337ab7;
+  box-shadow: 0 0 0 2px rgba(51, 122, 183, 0.2);
+}
+
+.ne-send-use-title {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #5cb8ff;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ne-send-use-title:hover {
+  text-decoration: underline;
+}
+
+.qbt-modal-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Client status badges on torrent rows and the view page ───────────────── */
+
+.ne-client-status {
+  --ne-client-color: #337ab7;
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  border: 1px solid var(--ne-client-color);
+  color: var(--ne-client-color);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+  white-space: nowrap;
+  background: transparent;
+}
+
+.ne-client-status--downloading {
+  --ne-client-color: #2e7dd1;
+  background: linear-gradient(
+    to right,
+    rgba(46, 125, 209, 0.22) var(--ne-client-progress, 0%),
+    transparent var(--ne-client-progress, 0%)
+  );
+}
+
+.ne-client-status--metadata,
+.ne-client-status--checking,
+.ne-client-status--queued {
+  --ne-client-color: #8a6d3b;
+}
+
+.ne-client-status--seeding {
+  --ne-client-color: #3c9d4c;
+}
+
+.ne-client-status--completed {
+  --ne-client-color: #5b8f63;
+}
+
+.ne-client-status--paused,
+.ne-client-status--unknown {
+  --ne-client-color: #888;
+}
+
+.ne-client-status--error {
+  --ne-client-color: #d9534f;
+}
+
+body.dark .ne-client-status--downloading {
+  --ne-client-color: #5cb8ff;
+}
+
+body.dark .ne-client-status--seeding {
+  --ne-client-color: #6fcf7f;
+}
+
+body.dark .ne-client-status--metadata,
+body.dark .ne-client-status--checking,
+body.dark .ne-client-status--queued {
+  --ne-client-color: #e0b35a;
+}
+
+.panel-title .ne-client-status {
+  font-size: 12px;
+}
+
+/* Badges are buttons that open the actions menu */
+button.ne-client-status {
+  font-family: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.12s ease;
+}
+
+button.ne-client-status:hover,
+button.ne-client-status:focus-visible,
+button.ne-client-status[aria-expanded="true"] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ne-client-color) 30%, transparent);
+  outline: none;
+}
+
+.ne-client-menu {
+  --ne-cm-bg: #ffffff;
+  --ne-cm-border: rgba(15, 23, 42, 0.12);
+  --ne-cm-text: #1f2937;
+  --ne-cm-muted: #6b7280;
+  --ne-cm-hover: rgba(15, 23, 42, 0.06);
+  position: fixed;
+  z-index: 2147482000;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--ne-cm-bg);
+  border: 1px solid var(--ne-cm-border);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.2);
+  color: var(--ne-cm-text);
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  animation: ne-client-menu-in 0.12s ease;
+}
+
+body.dark .ne-client-menu {
+  --ne-cm-bg: #2a2b30;
+  --ne-cm-border: rgba(255, 255, 255, 0.1);
+  --ne-cm-text: #e8e8ea;
+  --ne-cm-muted: #9aa0a6;
+  --ne-cm-hover: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+
+@keyframes ne-client-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.ne-client-menu__head {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ne-cm-border);
+  line-height: 1.3;
+}
+
+.ne-client-menu__name {
+  font-weight: 600;
+}
+
+.ne-client-menu__state {
+  font-size: 11px;
+  color: var(--ne-cm-muted);
+}
+
+.ne-client-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ne-client-menu__item .fa {
+  width: 14px;
+  text-align: center;
+  color: var(--ne-cm-muted);
+}
+
+.ne-client-menu__item:hover,
+.ne-client-menu__item:focus-visible {
+  background: var(--ne-cm-hover);
+  outline: none;
+}
+
+.ne-client-menu__item--danger,
+.ne-client-menu__item--danger .fa {
+  color: #d9534f;
+}
+
+.ne-client-menu__item--danger.is-confirming {
+  background: rgba(217, 83, 79, 0.12);
+  font-weight: 600;
+}
+
+/* Per-profile qBittorrent choices in the Send dialog */
+
+.ne-send-qbt-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ne-send-qbt-profile + .ne-send-qbt-profile {
+  padding-top: 12px;
+  border-top: 1px solid #333;
+}
+
+.ne-send-qbt-profile[hidden],
+.ne-send-qbt-profile__name[hidden],
+#neSendRenameField[hidden] {
+  display: none;
+}
+
+.ne-send-qbt-profile__name {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9cc4e8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.qbt-modal-label-note {
+  font-weight: 400;
+  color: #888;
+}
+
+.ne-client-menu__section + .ne-client-menu__section {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--ne-cm-border);
+}
+
+/* One-send overrides for "Add paused" and sequential download */
+.ne-send-overrides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ne-send-overrides [hidden] {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .ne-send-overrides {
+    grid-template-columns: 1fr;
+  }
+}

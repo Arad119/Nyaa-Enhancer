@@ -692,6 +692,12 @@ table.torrent-list tbody tr.ne-show-more-row-enter {
     flex: 1 1 auto;
   }
 
+  /* Stacked rows line up: the side-by-side divider padding from the wider
+     breakpoints would otherwise indent every row but the first. */
+  .nyaa-enhancer-toolbar__group:not(:first-child) {
+    padding-left: 0;
+  }
+
   .nyaa-enhancer-toolbar__group--split .copy-magnets-button {
     flex: 1;
   }

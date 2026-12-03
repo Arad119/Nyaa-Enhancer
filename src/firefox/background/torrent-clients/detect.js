@@ -1,5 +1,6 @@
 export function normalizeUrl(url) {
-  return url ? url.trim() : "";
+  // "http://host:9091/" would otherwise give "//transmission/rpc".
+  return url ? url.trim().replace(/\/+$/, "") : "";
 }
 
 export function extractInfohash(magnetUrl) {
@@ -15,6 +16,7 @@ export function detectClientFromHtml(html) {
   const h = html.toLowerCase();
   if (
     h.includes("transmission web interface") ||
+    h.includes("transmission web control") ||
     h.includes("transmission-app")
   ) {
     return "transmission";
@@ -106,4 +108,40 @@ export function torrentOriginsForUrl(url) {
 
 export async function hasTorrentClientHostAccess(url) {
   return browser.permissions.contains({ origins: torrentOriginsForUrl(url) });
+}
+
+// Connections checked in the last minute skip the connection test and the
+// login, so a batch of sends doesn't repeat them for every torrent. A send
+// that then fails on auth forgets the session and tries once more.
+const SESSION_TTL_MS = 60 * 1000;
+const sessions = new Map();
+
+export function sessionKey(client, baseUrl, username = "") {
+  return `${client}|${baseUrl}|${username}`;
+}
+
+export function getSession(key) {
+  const session = sessions.get(key);
+  if (!session) return null;
+  if (Date.now() > session.until) {
+    sessions.delete(key);
+    return null;
+  }
+  return session;
+}
+
+export function rememberSession(key, data = {}) {
+  sessions.set(key, { ...data, until: Date.now() + SESSION_TTL_MS });
+}
+
+export function forgetSession(key) {
+  sessions.delete(key);
+}
+
+// Status lookups ask only for the torrents on the page, in chunks that keep
+// URLs short.
+export function chunkList(list, size) {
+  const chunks = [];
+  for (let i = 0; i < list.length; i += size) chunks.push(list.slice(i, i + size));
+  return chunks;
 }

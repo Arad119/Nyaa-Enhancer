@@ -655,3 +655,189 @@ body.dark .version-link:hover {
   }
 }
 
+
+/* ── Native dropdown lists ────────────────────────────────────────────────────
+   An open <select> list is drawn by the browser. Each extension surface says
+   which theme it uses, and options take the matching system colors, so the
+   list never shows light text on a light list (or dark on dark). */
+
+.ne-settings-page,
+.ne-monitor-modal,
+.ne-monitor-sidebar,
+.ne-client-menu,
+.quick-filter-popup,
+body:not(.dark) .ne-filters-panel,
+body:not(.dark) .nyaa-enhancer-at-track-select {
+  color-scheme: light;
+}
+
+body.dark .ne-settings-page,
+body.dark .ne-monitor-modal,
+body.dark .ne-monitor-sidebar,
+body.dark .ne-client-menu,
+body.dark .quick-filter-popup,
+.ne-filters-panel,
+.nyaa-enhancer-at-track-select,
+.qbt-modal {
+  color-scheme: dark;
+}
+
+:is(
+    .ne-settings-page,
+    .ne-monitor-modal,
+    .quick-filter-popup,
+    .ne-filters-panel,
+    .qbt-modal
+  )
+  select
+  option,
+.nyaa-enhancer-at-track-select option {
+  background-color: Canvas;
+  color: CanvasText;
+}
+
+:is(
+    .ne-settings-page,
+    .ne-monitor-modal,
+    .quick-filter-popup,
+    .ne-filters-panel,
+    .qbt-modal
+  )
+  select
+  option:disabled {
+  color: GrayText;
+}
+
+/* ── Label and tag chips (Settings page and Send dialog) ─────────────────── */
+.ne-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.ne-chip-list__empty {
+  padding: 4px 0;
+  font-size: 12.5px;
+  font-style: italic;
+  color: #888;
+}
+
+.ne-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px 14px 6px 7px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #34495e;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 999px;
+  cursor: pointer;
+  user-select: none;
+  vertical-align: middle;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    box-shadow 0.15s;
+}
+
+.ne-chip:hover {
+  border-color: #337ab7;
+}
+
+.ne-chip input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ne-chip__box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+  color: transparent;
+  border: 1.5px solid rgba(0, 0, 0, 0.25);
+  border-radius: 50%;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.ne-chip__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-chip:has(input:checked) {
+  color: #1f5a8c;
+  background: rgba(51, 122, 183, 0.1);
+  border-color: #337ab7;
+}
+
+.ne-chip:has(input:checked) .ne-chip__box {
+  color: #fff;
+  background: #337ab7;
+  border-color: #337ab7;
+}
+
+.ne-chip:has(input:focus-visible) {
+  box-shadow: 0 0 0 3px rgba(51, 122, 183, 0.35);
+}
+
+body.dark .ne-chip,
+.qbt-modal .ne-chip {
+  color: #d5dbe0;
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+body.dark .ne-chip:hover,
+.qbt-modal .ne-chip:hover {
+  border-color: #5b9bd5;
+}
+
+body.dark .ne-chip__box,
+.qbt-modal .ne-chip__box {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+body.dark .ne-chip:has(input:checked),
+.qbt-modal .ne-chip:has(input:checked) {
+  color: #e3f0fb;
+  background: rgba(51, 122, 183, 0.28);
+  border-color: #5b9bd5;
+}
+
+body.dark .ne-chip:has(input:checked) .ne-chip__box,
+.qbt-modal .ne-chip:has(input:checked) .ne-chip__box {
+  background: #4a8fd0;
+  border-color: #4a8fd0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ne-chip,
+  .ne-chip__box {
+    transition: none;
+  }
+}

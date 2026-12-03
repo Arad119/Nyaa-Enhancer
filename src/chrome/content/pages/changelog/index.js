@@ -34,9 +34,9 @@ export async function showChangelog() {
         <span class="changelog-version">v${currentVersion}</span>
       </div>
       <div class="changelog-content">
-        • Added Cloud Sync: keep your settings in sync across browsers using your own WebDAV storage (Nextcloud, Koofr and others), with a step-by-step setup guide in Settings and the login in the extension popup<br>
-        • Added settings Export and Import, which save all your settings, filters and presets, highlights, monitored users and keywords, Quick Search and Send dialog choices, and torrent client setup<br>
-        • Added a category filter that lets you pick several categories at once and categories read from the site so they're always up to date
+        • Added torrent client profiles: send to several clients (like a home NAS and a seedbox), each with its own send options, plus status badges that show which torrents are already in your clients<br>
+        • Rebuilt Monitoring: new uploads are listed one by one in the Monitored sidebar, with background checks, search-scoped monitors, muting and automatic sending to your client<br>
+        • Added keyboard shortcuts, plus new resolution, codec, release group and duplicate filters, and regular expressions in keywords and highlights
         <div class="changelog-more">Plus more. <a href="/changelog">See the full changelog</a> for everything that's new.</div>
       </div>
       <div class="changelog-actions">
@@ -103,6 +103,46 @@ export async function handleChangelogPage() {
     </header>
     <div class="version-entry">
       <h2>
+        Version 1.17.0
+        <a href="https://github.com/Arad119/Nyaa-Enhancer/releases/tag/v1.17.0" target="_blank" class="version-link">
+          <i class="fa fa-github"></i> View Release
+        </a>
+      </h2>
+      <ul>
+        <li>Added torrent client profiles: add up to 10 clients (for example a home NAS and a seedbox), each with its own address, login and send options, and pick which ones to send to in the Send dialog or send to your default clients</li>
+        <li>Added send options per client: save path, add paused, send the .torrent file instead of the magnet link, and for qBittorrent sequential download, first and last pieces first, and naming torrents with their Nyaa title</li>
+        <li>Added Transmission and Deluge labels, with default labels, syncing from the client and an optional prompt on Send (Transmission 4.0+, Deluge needs its Label plugin)</li>
+        <li>The Send dialog can now rename a torrent in qBittorrent and set a save path, add paused or sequential download for that send only</li>
+        <li>Added client status badges that mark torrents already in one of your clients, like "Downloading 45%" or "Seeding"; click a badge to pause, resume, open the client or remove the torrent (your files are kept). Turn it on under Settings → Torrent Clients</li>
+        <li>Rebuilt Monitoring: the Monitored sidebar now lists each new upload with copy, send, download and dismiss buttons, plus send all, open all and dismiss for each monitor</li>
+        <li>Keyword monitors can now be limited to one site, a category, a filter (no remakes / trusted only) and an uploader, and Keyword Monitor on a results page starts from that search</li>
+        <li>Monitors can now be renamed, muted, reordered, follow your Filters panel rules (torrents held back are listed with the reason), and send new matches to a client automatically</li>
+        <li>Monitors are now checked in the background while you browse, using Nyaa's RSS feeds, at an interval you choose (5 minutes to 3 hours, or only with Check now), and all open tabs share one schedule</li>
+        <li>What each browser has seen in your monitors now stays on that device, so synced browsers no longer overwrite each other's new uploads or dismissals</li>
+        <li>Added keyboard shortcuts for the torrent list, torrent pages and the Monitored sidebar (J/K to move, X to select, C/S/D to copy, send or download, and more), with every key changeable or switchable on its own in Settings → Keyboard Shortcuts</li>
+        <li>Added resolution, codec and release group filters to the Filters panel</li>
+        <li>Added an "Older versions and duplicates" filter that hides or marks re-uploads and older v2/v3 releases when a newer one is on the page</li>
+        <li>Block and Require keywords, Highlights and Keyword Select now support regular expressions (wrap them in slashes, like <code>/S0[1-3]E\d+/</code>)</li>
+        <li>Filter keywords now show how many torrents on the page they match, and the input warns you about invalid regular expressions as you type</li>
+        <li>Added a "Try it on a torrent title" box in Settings → Highlights to test your keywords</li>
+        <li>Filter presets now also save the new resolution, codec, release group and duplicate filters</li>
+        <li>Clicking a column header after Show more or Auto-load now sorts the loaded torrents in place instead of reloading page 1 (Ctrl-click still opens Nyaa's own sort)</li>
+        <li>Reorganized the Settings sidebar into groups, with a Section menu on smaller screens</li>
+        <li>Added a Privacy section in Settings and a privacy policy</li>
+        <li>Added support for the nyaa.media mirror</li>
+        <li>Sending a batch of torrents is now faster, since the extension stays logged in to your client for a minute instead of logging in for every torrent</li>
+        <li>Added support for qBittorrent 5</li>
+        <li>Fixed issue where Settings, History and Changelog pages wouldn't load on some mirrors</li>
+        <li>Fixed issue where Deluge couldn't receive torrents until its Web UI was manually connected to the daemon</li>
+        <li>Fixed issue where a Transmission URL ending in a slash couldn't connect</li>
+        <li>Fixed issue where Transmission logins with non-English characters failed</li>
+        <li>Fixed issue where Transmission Web Control wasn't detected as Transmission</li>
+        <li>Fixed issue where magnet links copied or sent from History were missing Nyaa's trackers</li>
+        <li>Connection errors from torrent clients now explain that the client couldn't be reached, instead of showing a raw browser error</li>
+      </ul>
+    </div>
+    <div class="version-entry">
+      <h2>
         Version 1.16.0
         <a href="https://github.com/Arad119/Nyaa-Enhancer/releases/tag/v1.16.0" target="_blank" class="version-link">
           <i class="fa fa-github"></i> View Release
@@ -117,7 +157,7 @@ export async function handleChangelogPage() {
         <li>Quick Search now uses Tenrai by default, so it works without a TMDB API key, with TMDB available as a fallback</li>
         <li>Added a Back to Top button on the torrent list, user pages and Settings, with a ring that fills as you scroll down; it scrolls faster on longer pages and stops if you scroll yourself (can be turned off under Settings → Interface)</li>
         <li>Fixed issue where the Settings sidebar could highlight the wrong section after clicking a category</li>
-        </ul>
+      </ul>
     </div>
     <div class="version-entry">
       <h2>

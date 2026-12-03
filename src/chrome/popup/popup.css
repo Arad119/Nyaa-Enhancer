@@ -1,3 +1,7 @@
+:root {
+  color-scheme: dark;
+}
+
 body {
   width: 540px;
   margin: 0;
@@ -709,8 +713,8 @@ body {
 }
 
 .tc-select option {
-  background: #2a2a2a;
-  color: #fff;
+  background: Canvas;
+  color: CanvasText;
 }
 
 .tc-actions {
@@ -758,6 +762,64 @@ body {
   font-size: 12px;
   font-weight: 500;
   flex: 1;
+}
+
+.tc-profile-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.tc-profile-row .tc-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.tc-btn-small {
+  padding: 6px 10px;
+  background: #333;
+  color: #ddd;
+  white-space: nowrap;
+}
+
+.tc-btn-small:hover:not(:disabled) {
+  background: #3d3d3d;
+}
+
+.tc-btn-danger:hover:not(:disabled) {
+  background: #8b2a2a;
+  color: #fff;
+}
+
+.tc-btn-small:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tc-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #bbb;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tc-check input {
+  margin: 0;
+  accent-color: #4caf50;
+  cursor: pointer;
+}
+
+.tc-hint,
+.setting-item .tc-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: #777;
+  line-height: 1.4;
 }
 
 /* Screenshot Preview options */
@@ -958,4 +1020,23 @@ body {
 
 .cloud-sync-status:empty {
   display: none;
+}
+
+/* Points to the Settings page for everything but the connection */
+.setting-item .tc-settings-note {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #9aa4ad;
+  background: rgba(51, 122, 183, 0.08);
+  border-left: 3px solid #337ab7;
+  border-radius: 4px;
+}
+
+.setting-item .tc-settings-note span {
+  padding-right: 0;
+  flex: none;
+  font-size: inherit;
+  color: inherit;
 }

@@ -1,0 +1,813 @@
+/* ── Monitoring: sidebar, popups and the user page Monitor button ─────────── */
+
+/* Collapsed it is a small tab on the left edge; clicking it opens a floating
+   card next to it. */
+
+.ne-monitor-sidebar {
+  --ne-mon-bg: #ffffff;
+  --ne-mon-bg-soft: rgba(15, 23, 42, 0.05);
+  --ne-mon-border: rgba(15, 23, 42, 0.1);
+  --ne-mon-text: #1f2937;
+  --ne-mon-muted: #6b7280;
+  --ne-mon-link: #2a6fb0;
+  --ne-mon-accent: #337ab7;
+  --ne-mon-new: #2e9d4c;
+  --ne-mon-badge: #e5484d;
+  --ne-mon-shadow: 0 12px 32px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+  position: fixed;
+  left: 0;
+  top: 50%;
+  z-index: 1000;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  color: var(--ne-mon-text);
+}
+
+body.dark .ne-monitor-sidebar {
+  --ne-mon-bg: #232428;
+  --ne-mon-bg-soft: rgba(255, 255, 255, 0.06);
+  --ne-mon-border: rgba(255, 255, 255, 0.09);
+  --ne-mon-text: #e8e8ea;
+  --ne-mon-muted: #9aa0a6;
+  --ne-mon-link: #6cb8f5;
+  --ne-mon-new: #6fcf7f;
+  --ne-mon-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+/* Edge tab */
+
+.ne-monitor-sidebar__tab {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 40px;
+  padding: 0 2px 0 0;
+  border: none;
+  border-radius: 0 10px 10px 0;
+  background: var(--ne-mon-accent);
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+  opacity: 0.85;
+  transition:
+    width 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.ne-monitor-sidebar__tab:hover,
+.ne-monitor-sidebar__tab:focus-visible,
+.ne-monitor-sidebar.has-updates .ne-monitor-sidebar__tab {
+  width: 34px;
+  opacity: 1;
+}
+
+.ne-monitor-sidebar__tab:focus-visible {
+  outline: 2px solid #66afe9;
+  outline-offset: 2px;
+}
+
+.ne-monitor-sidebar.is-open .ne-monitor-sidebar__tab {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ne-monitor-sidebar__count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--ne-mon-badge);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--ne-mon-bg);
+}
+
+.ne-monitor-sidebar.has-updates .ne-monitor-sidebar__count::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid var(--ne-mon-badge);
+  animation: ne-monitor-ping 2s ease-out infinite;
+}
+
+@keyframes ne-monitor-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70%,
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+/* Card */
+
+.ne-monitor-sidebar__panel {
+  position: absolute;
+  left: 10px;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(300px, calc(100vw - 20px));
+  max-height: min(70vh, 560px);
+  background: var(--ne-mon-bg);
+  border: 1px solid var(--ne-mon-border);
+  border-radius: 12px;
+  box-shadow: var(--ne-mon-shadow);
+  box-sizing: border-box;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-12px, -50%) scale(0.98);
+  transform-origin: left center;
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    visibility 0s linear 0.16s;
+}
+
+.ne-monitor-sidebar.is-open .ne-monitor-sidebar__panel {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(0, -50%) scale(1);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    visibility 0s;
+}
+
+.ne-monitor-sidebar__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 8px 10px 14px;
+  border-bottom: 1px solid var(--ne-mon-border);
+}
+
+.ne-monitor-sidebar__heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.ne-monitor-sidebar__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ne-mon-text);
+}
+
+.ne-monitor-sidebar__status {
+  font-size: 11px;
+  color: var(--ne-mon-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ne-monitor-sidebar__status:empty {
+  display: none;
+}
+
+.ne-monitor-sidebar__status.is-error {
+  color: #e5484d;
+}
+
+.ne-monitor-sidebar__icon-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ne-mon-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ne-monitor-sidebar__icon-btn:hover:not(:disabled),
+.ne-monitor-sidebar__icon-btn:focus-visible {
+  background: var(--ne-mon-bg-soft);
+  color: var(--ne-mon-text);
+}
+
+.ne-monitor-sidebar__icon-btn:disabled {
+  cursor: default;
+}
+
+.ne-monitor-sidebar.is-checking .ne-monitor-sidebar__check .fa {
+  animation: ne-monitor-spin 1s linear infinite;
+}
+
+@keyframes ne-monitor-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ne-monitor-sidebar__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.ne-monitor-sidebar__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 16px;
+  color: var(--ne-mon-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.ne-monitor-sidebar__empty .fa {
+  font-size: 18px;
+  opacity: 0.7;
+}
+
+.ne-monitor-sidebar__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 8px;
+  border-top: 1px solid var(--ne-mon-border);
+}
+
+.ne-monitor-sidebar__footer[hidden] {
+  display: none;
+}
+
+.ne-monitor-sidebar__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ne-mon-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ne-monitor-sidebar__link:hover {
+  background: var(--ne-mon-bg-soft);
+  color: var(--ne-mon-text);
+}
+
+/* Groups and items */
+
+.ne-monitor-group {
+  padding: 8px 0 4px;
+}
+
+.ne-monitor-group + .ne-monitor-group {
+  border-top: 1px solid var(--ne-mon-border);
+}
+
+.ne-monitor-group__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 4px 14px;
+}
+
+.ne-monitor-group__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ne-monitor-group__name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ne-mon-text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-monitor-group__name .fa {
+  margin-right: 3px;
+  color: var(--ne-mon-muted);
+}
+
+.ne-monitor-group__name:hover {
+  color: var(--ne-mon-link);
+  text-decoration: none;
+}
+
+.ne-monitor-group__scope {
+  font-size: 11px;
+  color: var(--ne-mon-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-monitor-group__count {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ne-mon-new) 15%, transparent);
+  color: var(--ne-mon-new);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ne-monitor-group .ne-monitor-sidebar__icon-btn {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+
+.ne-monitor-group__items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ne-monitor-item {
+  position: relative;
+  padding: 6px 14px;
+}
+
+.ne-monitor-item:hover,
+.ne-monitor-item:focus-within {
+  background: var(--ne-mon-bg-soft);
+}
+
+.ne-monitor-item__title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--ne-mon-link);
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+  word-break: break-word;
+}
+
+.ne-monitor-item__title:hover {
+  text-decoration: underline;
+}
+
+.ne-monitor-item__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  margin-top: 2px;
+}
+
+.ne-monitor-item__meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--ne-mon-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Actions stay out of the way until the item is hovered or focused, except
+   on touch screens where there is no hover. */
+.ne-monitor-item__actions {
+  display: inline-flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.ne-monitor-item:hover .ne-monitor-item__actions,
+.ne-monitor-item:focus-within .ne-monitor-item__actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .ne-monitor-item__actions {
+    opacity: 1;
+  }
+}
+
+.ne-monitor-item__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ne-mon-muted);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.ne-monitor-item__action:hover,
+.ne-monitor-item__action:focus-visible {
+  background: var(--ne-mon-bg);
+  color: var(--ne-mon-link);
+  text-decoration: none;
+  box-shadow: 0 0 0 1px var(--ne-mon-border);
+}
+
+.ne-monitor-item__action:disabled {
+  opacity: 0.4;
+  cursor: wait;
+}
+
+.ne-monitor-group__actions {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.ne-monitor-group__actions [hidden] {
+  display: none;
+}
+
+.ne-monitor-item__sent {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ne-mon-new) 14%, transparent);
+  color: var(--ne-mon-new);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.ne-monitor-item__sent.is-failed {
+  background: rgba(229, 72, 77, 0.12);
+  color: #e5484d;
+}
+
+/* "N held back by your filters" under a monitor */
+
+.ne-monitor-hidden {
+  padding: 2px 8px 4px 14px;
+}
+
+.ne-monitor-hidden__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  margin-left: -6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ne-mon-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ne-monitor-hidden__toggle:hover,
+.ne-monitor-hidden__toggle:focus-visible {
+  background: var(--ne-mon-bg-soft);
+  color: var(--ne-mon-text);
+}
+
+.ne-monitor-hidden__chevron {
+  font-size: 9px;
+}
+
+.ne-monitor-hidden__list {
+  margin: 2px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.ne-monitor-hidden__list li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.ne-monitor-hidden__list li + li {
+  border-top: 1px dashed var(--ne-mon-border);
+}
+
+.ne-monitor-hidden__list a {
+  color: var(--ne-mon-muted);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-monitor-hidden__list a:hover {
+  color: var(--ne-mon-link);
+  text-decoration: underline;
+}
+
+.ne-monitor-hidden__list span {
+  color: #d97706;
+}
+
+.ne-monitor-hidden__more {
+  color: var(--ne-mon-muted);
+  font-style: italic;
+}
+
+/* Buttons shared by the popups */
+
+.ne-monitor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #337ab7;
+  color: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ne-monitor-btn:hover:not(:disabled) {
+  background: #286090;
+}
+
+.ne-monitor-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ne-monitor-btn--ghost {
+  background: transparent;
+  border-color: rgba(127, 127, 127, 0.4);
+  color: inherit;
+}
+
+.ne-monitor-btn--ghost:hover:not(:disabled) {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+/* Popups (Keyword Monitor, Keyword Select) */
+
+body.ne-monitor-modal-open {
+  overflow: hidden;
+}
+
+.ne-monitor-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+  animation: ne-monitor-fade-in 0.2s ease;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+}
+
+.ne-monitor-modal-overlay.is-hiding {
+  animation: ne-monitor-fade-out 0.2s ease forwards;
+}
+
+.ne-monitor-modal {
+  --ne-mon-bg: #ffffff;
+  --ne-mon-field: #ffffff;
+  --ne-mon-border: rgba(0, 0, 0, 0.15);
+  --ne-mon-text: #222;
+  --ne-mon-muted: #6b7280;
+  width: min(480px, calc(100vw - 32px));
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ne-mon-bg);
+  color: var(--ne-mon-text);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  animation: ne-monitor-pop-in 0.2s ease;
+}
+
+body.dark .ne-monitor-modal {
+  --ne-mon-bg: #2b2c31;
+  --ne-mon-field: #1f2024;
+  --ne-mon-border: rgba(255, 255, 255, 0.14);
+  --ne-mon-text: #eee;
+  --ne-mon-muted: #9aa0a6;
+}
+
+.ne-monitor-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px 8px;
+}
+
+.ne-monitor-modal__head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ne-monitor-modal__close {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ne-mon-muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ne-monitor-modal__close:hover {
+  background: rgba(127, 127, 127, 0.15);
+  color: var(--ne-mon-text);
+}
+
+.ne-monitor-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 20px 16px;
+  overflow-y: auto;
+}
+
+.ne-monitor-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 20px 16px;
+}
+
+.ne-monitor-modal__footer .ne-monitor-btn {
+  padding: 8px 16px;
+  font-size: 13px;
+}
+
+.ne-monitor-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 480px) {
+  .ne-monitor-form__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ne-monitor-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ne-monitor-form__field em {
+  font-weight: 400;
+  font-style: normal;
+  color: var(--ne-mon-muted, #888);
+}
+
+.ne-monitor-form__field input,
+.ne-monitor-form__field select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--ne-mon-border, #ccc);
+  border-radius: 8px;
+  background: var(--ne-mon-field, #fff);
+  color: var(--ne-mon-text, inherit);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.ne-monitor-form__field input:focus,
+.ne-monitor-form__field select:focus {
+  outline: none;
+  border-color: #337ab7;
+  box-shadow: 0 0 0 3px rgba(51, 122, 183, 0.15);
+}
+
+.ne-monitor-form__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.ne-monitor-form__check input {
+  margin: 2px 0 0;
+  accent-color: #337ab7;
+}
+
+.ne-monitor-form__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ne-mon-muted, #888);
+}
+
+@keyframes ne-monitor-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ne-monitor-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ne-monitor-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+/* User page Monitor button */
+
+.monitor-button {
+  margin-right: 10px;
+  padding: 5px 10px;
+  font-size: 14px;
+  line-height: normal;
+  vertical-align: middle;
+}
+
+.monitor-button.is-monitored {
+  background-color: #d9534f;
+}
+
+.monitor-button.is-monitored:hover {
+  background-color: #c9302c;
+}
+
+.ne-monitor-form__field--wide {
+  grid-column: 1 / -1;
+}
+
+/* Fields a popup hides (e.g. client-specific options in the client editor) */
+.ne-monitor-modal [hidden] {
+  display: none !important;
+}
+
+.ne-monitor-modal.ne-client-editor {
+  width: min(560px, calc(100vw - 32px));
+}
+
+/* Upload highlighted with keyboard shortcuts (J/K while the sidebar is open) */
+.ne-monitor-item.ne-kb-focus {
+  background: var(--ne-mon-bg-soft);
+  box-shadow: inset 3px 0 0 var(--ne-mon-accent);
+}
+
+.ne-monitor-item.ne-kb-focus .ne-monitor-item__actions {
+  opacity: 1;
+}

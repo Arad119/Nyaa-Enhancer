@@ -1,16 +1,10 @@
-import { loadStoredPreferences, savePreferences } from "../../../shared/prefs.js";
 import {
   buildNyaaMagnetUrl,
   getTorrentDownloadUrl,
   getTorrentViewUrl,
 } from "../../../shared/urls.js";
 import { showNotification } from "../../core/notifications.js";
-import {
-  getSendTorrentErrorMessage,
-  openQbtCategoryTagModal,
-  qbtNeedsSendPrompt,
-  sendMagnetToClient,
-} from "../send-to-client/index.js";
+import { sendTorrents } from "../send-to-client/index.js";
 import { recordHistoryAction } from "./index.js";
 
 export async function resolveHistoryMagnetUrl(event) {
@@ -73,49 +67,21 @@ export async function downloadHistoryTorrent(event) {
 }
 
 export async function sendHistoryTorrent(event) {
-  const prefs = await loadStoredPreferences();
-  if (!prefs.torrentClientUrl) {
-    showNotification(
-      "No torrent client configured. Set it up in the extension popup.",
-      false,
-    );
-    return;
-  }
-
   const magnetUrl = await resolveHistoryMagnetUrl(event);
   if (!magnetUrl) {
     showNotification("Couldn't find a magnet link for this torrent.", false);
     return;
   }
 
-  const doSend = async (category, tags) => {
-    if (prefs.torrentClient === "qbittorrent") {
-      savePreferences({
-        qbtLastCategory: category || "",
-        qbtLastTags: tags || [],
-      });
-    }
-    let result;
-    try {
-      result = await sendMagnetToClient(magnetUrl, prefs, { category, tags });
-    } catch (error) {
-      result = { ok: false, error: "request_failed", message: error.message };
-    }
-    if (!result?.ok) {
-      showNotification(getSendTorrentErrorMessage(result), false);
-      return;
-    }
-    recordHistoryAction("send", event);
-    showNotification("Torrent sent to client!", true);
-  };
-
-  if (prefs.torrentClient !== "qbittorrent" || !qbtNeedsSendPrompt(prefs)) {
-    await doSend(
-      prefs.qbtDefaultCategory || "",
-      prefs.qbtDefaultTags || [],
-    );
-    return;
-  }
-
-  openQbtCategoryTagModal(prefs, doSend);
+  // History doesn't record whether an item is from Nyaa or Sukebei, and the
+  // two number their torrents separately, so a .torrent URL built from this
+  // page's site could be a different torrent. The magnet is always right.
+  await sendTorrents([
+    {
+      magnetUrl,
+      torrentUrl: "",
+      title: event.title || "",
+      historyItem: event,
+    },
+  ]);
 }

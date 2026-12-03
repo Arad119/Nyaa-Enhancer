@@ -1,3 +1,11 @@
+import {
+  isValidTorrentPasswords,
+  legacyTorrentClientProfile,
+  normalizeClientLabelLists,
+  normalizeQbtProfileLists,
+  normalizeTorrentPasswords,
+  normalizeTorrentProfiles,
+} from "./torrent-profiles.js";
 import { normalizeCloudSyncCheckMinutes, validateWebdavUrl } from "./webdav.js";
 
 // Secrets and large lists stay in browser.storage.local (no 8KB/item sync quota,
@@ -40,6 +48,15 @@ export const LOCAL_PREF_KEYS = new Set([
   "webdavUsername",
   "webdavPassword",
   "cloudSyncCheckMinutes",
+  "torrentClientProfiles",
+  "torrentClientPasswords",
+  "torrentClientLastProfiles",
+  "releaseGroupFilterGroups",
+  "keyboardShortcuts",
+  "monitorLastRunAt",
+  "monitorState",
+  "qbtProfileLists",
+  "clientLabelLists",
 ]);
 
 export const PREF_DEFAULTS = {
@@ -121,6 +138,15 @@ export const PREF_DEFAULTS = {
   categoryFilterEnabled: false,
   categoryFilterNyaa: [],
   categoryFilterSukebei: [],
+  resolutionFilterEnabled: false,
+  resolutionFilterValues: [],
+  codecFilterEnabled: false,
+  codecFilterValues: [],
+  releaseGroupFilterEnabled: false,
+  releaseGroupFilterMode: "exclude",
+  releaseGroupFilterGroups: [],
+  duplicateFilterEnabled: false,
+  duplicateFilterMode: "hide",
   historyEnabled: false,
   historyMaxEvents: 400,
   showChangelogNav: true,
@@ -134,6 +160,23 @@ export const PREF_DEFAULTS = {
   showNavbarAccount: true,
   monitoredUsers: [],
   monitoredKeywords: [],
+  monitorCheckMinutes: 5,
+  monitorLastRunAt: 0,
+  // What each monitor has seen on this device; never exported or synced.
+  monitorState: {},
+  keyboardShortcutsEnabled: true,
+  keyboardShortcuts: {},
+  keyboardShortcutsOff: [],
+  torrentClientProfiles: [],
+  torrentClientPasswords: {},
+  torrentClientPromptProfiles: true,
+  torrentClientLastProfiles: [],
+  qbtProfileLists: {},
+  clientLabelLists: {},
+  transmissionPromptOnSend: true,
+  delugePromptOnSend: true,
+  showClientStatus: false,
+  clientStatusRefreshSeconds: 60,
   torrentClient: "qbittorrent",
   torrentClientUrl: "",
   qbtUsername: "",
@@ -485,10 +528,30 @@ function migrateLegacyKeywordFilter(prefs) {
   return payload;
 }
 
+// Moves the single torrent-client setup used before profiles into a profile.
+// The old URL is cleared afterwards, so deleting every profile sticks; an
+// imported older backup brings the URL back and is migrated again.
+function migrateLegacyTorrentClient(prefs) {
+  if (normalizeTorrentProfiles(prefs.torrentClientProfiles).length) return null;
+  const legacy = legacyTorrentClientProfile(prefs);
+  if (!legacy) return null;
+  return {
+    torrentClientProfiles: [legacy.profile],
+    torrentClientPasswords: {
+      ...normalizeTorrentPasswords(prefs.torrentClientPasswords),
+      [legacy.profile.id]: legacy.password,
+    },
+    torrentClientUrl: "",
+  };
+}
+
 export async function loadStoredPreferences() {
   const prefs = await getPreferencesAsync(PREF_DEFAULTS);
-  const migration = migrateLegacyKeywordFilter(prefs);
-  if (!migration) return prefs;
+  const migration = {
+    ...migrateLegacyKeywordFilter(prefs),
+    ...migrateLegacyTorrentClient(prefs),
+  };
+  if (!Object.keys(migration).length) return prefs;
   try {
     await savePreferencesAsync(migration);
   } catch (err) {
@@ -512,6 +575,7 @@ export const CREDENTIAL_PREF_KEYS = new Set([
   "qbtPassword",
   "transmissionPassword",
   "delugePassword",
+  "torrentClientPasswords",
   "ameNZBApiKey",
   "tmdbApiKey",
   "webdavUsername",
@@ -525,6 +589,7 @@ const CONNECTION_PREF_KEYS = new Set([
   "torrentClientUrl",
   "qbtUsername",
   "transmissionUsername",
+  "torrentClientProfiles",
 ]);
 
 // Cloud sync setup is per device: it is never exported, synced, or reset by
@@ -546,6 +611,8 @@ const NON_PORTABLE_PREF_KEYS = new Set([
   "ameNZBRequestCount",
   "ameNZBRequestDate",
   "lastNyaaOrigin",
+  "monitorLastRunAt",
+  "monitorState",
   "keywordFilterMigrated",
   "keywords",
   "keywordFilterEnabled",
@@ -592,6 +659,52 @@ function finiteOr(value, fallback) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+const MONITOR_SITES = new Set(["nyaa", "sukebei"]);
+const MONITOR_PENDING_MAX = 50;
+
+function cleanMonitorPending(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(
+      (item) =>
+        item &&
+        Number.isFinite(item.id) &&
+        typeof item.title === "string" &&
+        /^[a-f0-9]{40}$/i.test(item.hash || ""),
+    )
+    .slice(0, MONITOR_PENDING_MAX)
+    .map((item) => ({
+      id: item.id,
+      title: item.title.slice(0, 500),
+      hash: item.hash.toLowerCase(),
+      size: typeof item.size === "string" ? item.size.slice(0, 32) : "",
+      sizeBytes: finiteOr(item.sizeBytes, 0),
+      seeders: finiteOr(item.seeders, 0),
+      date: finiteOr(item.date, 0),
+    }));
+}
+
+// Fields shared by user and keyword monitors.
+// Older backups carry what each monitor had seen (pending, lastSeenId);
+// it's kept so the monitor moves it to this device's monitorState.
+function cleanMonitorCommon(entry) {
+  const clean = {
+    site: MONITOR_SITES.has(entry.site) ? entry.site : "nyaa",
+    applyFilters: entry.applyFilters === true,
+  };
+  if (typeof entry.id === "string" && /^[\w-]{1,40}$/.test(entry.id)) clean.id = entry.id;
+  if (typeof entry.name === "string" && entry.name.trim()) clean.name = entry.name.trim().slice(0, 60);
+  if (Number.isFinite(entry.mutedUntil) && entry.mutedUntil > 0) clean.mutedUntil = entry.mutedUntil;
+  if (typeof entry.autoSendProfile === "string" && /^[\w-]{1,40}$/.test(entry.autoSendProfile)) {
+    clean.autoSendProfile = entry.autoSendProfile;
+  }
+  if (Array.isArray(entry.pending)) clean.pending = cleanMonitorPending(entry.pending);
+  for (const key of ["lastSeenId", "lastChecked"]) {
+    if (Number.isFinite(entry[key])) clean[key] = entry[key];
+  }
+  return clean;
+}
+
 // Monitored entries are rendered and fetched by URL, so imported ones are
 // rebuilt from known fields instead of being stored as-is.
 const PREF_IMPORT_SANITIZERS = {
@@ -610,21 +723,22 @@ const PREF_IMPORT_SANITIZERS = {
           ? user.url
           : `/user/${encodeURIComponent(user.username)}`,
         torrentCount: finiteOr(user.torrentCount, 0),
-        lastChecked: finiteOr(user.lastChecked, Date.now()),
         lastDismissedCount: finiteOr(user.lastDismissedCount, 0),
+        ...cleanMonitorCommon(user),
       })),
   monitoredKeywords: (list) =>
     list
       .filter((entry) => typeof entry?.keyword === "string" && entry.keyword.trim())
       .map((entry) => {
-        const clean = { keyword: entry.keyword };
+        const clean = { keyword: entry.keyword, ...cleanMonitorCommon(entry) };
         if (isSitePath(entry.url)) clean.url = entry.url;
-        for (const key of [
-          "lastTorrentId",
-          "lastDismissedTorrentId",
-          "lastChecked",
-          "lastCheckedAt",
-        ]) {
+        clean.category = /^\d+_\d+$/.test(entry.category || "") ? entry.category : "0_0";
+        clean.filter = ["0", "1", "2"].includes(entry.filter) ? entry.filter : "0";
+        clean.uploader =
+          typeof entry.uploader === "string" && /^[\w.-]{0,64}$/.test(entry.uploader.trim())
+            ? entry.uploader.trim()
+            : "";
+        for (const key of ["lastTorrentId", "lastDismissedTorrentId"]) {
           const value = entry[key];
           if (Number.isFinite(value) || typeof value === "string") {
             clean[key] = value;
@@ -632,6 +746,20 @@ const PREF_IMPORT_SANITIZERS = {
         }
         return clean;
       }),
+  torrentClientProfiles: (list) => normalizeTorrentProfiles(list),
+  torrentClientPasswords: (value) => normalizeTorrentPasswords(value),
+  qbtProfileLists: (value) => normalizeQbtProfileLists(value),
+  clientLabelLists: (value) => normalizeClientLabelLists(value),
+  keyboardShortcutsOff: (list) => list.filter((id) => /^[a-zA-Z]{1,32}$/.test(id)),
+  keyboardShortcuts: (value) =>
+    Object.fromEntries(
+      Object.entries(value).filter(
+        ([action, key]) =>
+          /^[a-zA-Z]{1,32}$/.test(action) &&
+          typeof key === "string" &&
+          key.length <= 40,
+      ),
+    ),
 };
 
 const isPlainObject = (value) =>
@@ -644,6 +772,10 @@ const PREF_IMPORT_VALIDATORS = {
   qbtLastCategory: (value) => value === null || typeof value === "string",
   qbtLastTags: (value) => value === null || isStringList(value),
   quickSearchState: isPlainObject,
+  keyboardShortcuts: isPlainObject,
+  qbtProfileLists: isPlainObject,
+  clientLabelLists: isPlainObject,
+  torrentClientPasswords: isValidTorrentPasswords,
   cloudSyncUrl: (value) =>
     typeof value === "string" && (value === "" || validateWebdavUrl(value).ok),
   cloudSyncCheckMinutes: (value) =>

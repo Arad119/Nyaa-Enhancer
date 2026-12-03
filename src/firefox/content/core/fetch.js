@@ -1,6 +1,7 @@
-export function fetchUrlViaBackground(url) {
+// noCache skips the browser's HTTP cache (for feeds that must be current).
+export function fetchUrlViaBackground(url, { noCache = false } = {}) {
   return new Promise((resolve) => {
-    browser.runtime.sendMessage({ type: "fetchUrl", url }, resolve);
+    browser.runtime.sendMessage({ type: "fetchUrl", url, noCache }, resolve);
   });
 }
 

@@ -1,5 +1,17 @@
 import { resolveNyaaSettingsTarget } from "../shared/domains.js";
-import { getPreferences, savePreferences } from "../shared/prefs.js";
+import { getPreferences, loadStoredPreferences, savePreferences } from "../shared/prefs.js";
+import {
+  TORRENT_CLIENT_LABELS,
+  TORRENT_PROFILES_MAX,
+  createTorrentProfileId,
+  defaultTorrentProfileName,
+  isAutoTorrentProfileName,
+  normalizeClientLabelLists,
+  normalizeQbtProfileLists,
+  normalizeTorrentPasswords,
+  normalizeTorrentProfile,
+  normalizeTorrentProfiles,
+} from "../shared/torrent-profiles.js";
 import {
   cloudSyncErrorMessage,
   validateWebdavUrl,
@@ -12,7 +24,7 @@ async function applySettingsPageLinks() {
 
   const target = await resolveNyaaSettingsTarget();
   links.forEach((link) => {
-    link.href = target.url;
+    link.href = link.dataset.section ? `${target.url}#${link.dataset.section}` : target.url;
   });
 }
 
@@ -26,11 +38,13 @@ async function openNyaaSettingsPage(event) {
   }
 
   event.preventDefault();
+  const section = event.currentTarget?.dataset?.section;
   const target = await resolveNyaaSettingsTarget();
+  const url = section ? `${target.url}#${section}` : target.url;
   if (target.sameTab && target.tabId) {
-    await chrome.tabs.update(target.tabId, { url: target.url });
+    await chrome.tabs.update(target.tabId, { url });
   } else {
-    await chrome.tabs.create({ url: target.url });
+    await chrome.tabs.create({ url });
   }
   window.close();
 }
@@ -91,21 +105,8 @@ getPreferences(
   {
     ameNZBApiKey: "",
     tmdbApiKey: "",
-    torrentClient: "qbittorrent",
-    torrentClientUrl: "",
-    qbtUsername: "",
-    qbtPassword: "",
-    transmissionUsername: "",
-    transmissionPassword: "",
-    delugePassword: "",
   },
   (items) => {
-    const tc = items.torrentClient || "qbittorrent";
-    document.getElementById("tcClientSelect").value = tc;
-    document.getElementById("tcIp").value = items.torrentClientUrl || "";
-    loadClientAuth(tc, items);
-    applyClientUI(tc);
-
     const ameNZBApiKeyInput = document.getElementById("ameNZBApiKey");
     ameNZBApiKeyInput.value = items.ameNZBApiKey || "";
 
@@ -385,16 +386,26 @@ document.getElementById("ameNZBApiKey").addEventListener("input", (e) => {
 
 // ── Torrent Client Tab ──────────────────────────────────────────────────────
 
-const CLIENT_LABELS = {
-  qbittorrent: "qBittorrent",
-  transmission: "Transmission",
-  deluge: "Deluge",
+const CLIENT_LABELS = TORRENT_CLIENT_LABELS;
+
+const tcState = {
+  profiles: [],
+  passwords: {},
+  currentId: "",
 };
 
-// Show/hide the username row and adjust password margin depending on client
+function tcEl(id) {
+  return document.getElementById(id);
+}
+
+function currentProfile() {
+  return tcState.profiles.find((p) => p.id === tcState.currentId) || null;
+}
+
+// Show/hide fields that only apply to some clients
 function applyClientUI(client) {
-  const usernameWrapper = document.getElementById("tcUsernameWrapper");
-  const csrfDisclaimer = document.getElementById("tcQbtCsrfDisclaimer");
+  const usernameWrapper = tcEl("tcUsernameWrapper");
+  const csrfDisclaimer = tcEl("tcQbtCsrfDisclaimer");
   if (csrfDisclaimer) {
     csrfDisclaimer.style.display = client === "qbittorrent" ? "block" : "none";
   }
@@ -406,65 +417,164 @@ function applyClientUI(client) {
     usernameWrapper.style.display = "";
     usernameWrapper.nextElementSibling.style.marginTop = "6px";
   }
-}
-
-// Populate auth fields from a storage items object for the given client
-function loadClientAuth(client, items) {
-  const usernameEl = document.getElementById("tcUsername");
-  const passwordEl = document.getElementById("tcPassword");
-  if (client === "transmission") {
-    usernameEl.value = items.transmissionUsername || "";
-    passwordEl.value = items.transmissionPassword || "";
-  } else if (client === "deluge") {
-    usernameEl.value = "";
-    passwordEl.value = items.delugePassword || "";
-  } else {
-    usernameEl.value = items.qbtUsername || "";
-    passwordEl.value = items.qbtPassword || "";
+  const settingsLink = tcEl("tcSettingsLink");
+  if (settingsLink) {
+    settingsLink.dataset.section = client === "qbittorrent" ? "ne-settings-qbt" : `ne-settings-${client}`;
+    tcEl("tcSettingsWhat").textContent = client === "qbittorrent" ? "categories and tags" : "labels";
+    applySettingsPageLinks();
   }
 }
 
-// Persist settings for the currently selected client
-function saveTorrentClientSettings() {
-  const client = document.getElementById("tcClientSelect").value;
-  const url = document.getElementById("tcIp").value.trim();
-  const username = document.getElementById("tcUsername").value.trim();
-  const password = document.getElementById("tcPassword").value;
-
-  const settings = { torrentClient: client, torrentClientUrl: url };
-  if (client === "transmission") {
-    settings.transmissionUsername = username;
-    settings.transmissionPassword = password;
-  } else if (client === "deluge") {
-    settings.delugePassword = password;
-  } else {
-    settings.qbtUsername = username;
-    settings.qbtPassword = password;
-  }
-  savePreferences(settings);
+function renderProfileSelect() {
+  const select = tcEl("tcProfileSelect");
+  select.innerHTML = "";
+  tcState.profiles.forEach((profile) => {
+    const option = document.createElement("option");
+    option.value = profile.id;
+    const label = CLIENT_LABELS[profile.client] || profile.client;
+    option.textContent = `${profile.name || label}${profile.isDefault ? " ★" : ""} (${label})`;
+    select.appendChild(option);
+  });
+  select.value = tcState.currentId;
 }
 
-// Client dropdown change — reload auth fields and adjust UI
-document.getElementById("tcClientSelect").addEventListener("change", (e) => {
-  const client = e.target.value;
-  applyClientUI(client);
-  document.getElementById("tcStatus").textContent = "";
-  getPreferences(
+function loadProfileIntoForm(profile) {
+  tcEl("tcProfileName").value = profile.name || "";
+  tcEl("tcClientSelect").value = profile.client;
+  tcEl("tcIp").value = profile.url || "";
+  tcEl("tcUsername").value = profile.username || "";
+  tcEl("tcPassword").value = tcState.passwords[profile.id] || "";
+  tcEl("tcStatus").textContent = "";
+  applyClientUI(profile.client);
+}
+
+// Copies the form into the current profile (in memory only). The form only
+// holds the connection; send options are edited on the Settings page and
+// kept as they are here.
+function readFormIntoProfile() {
+  const index = tcState.profiles.findIndex((p) => p.id === tcState.currentId);
+  if (index === -1) return;
+  const client = tcEl("tcClientSelect").value;
+  const profile = normalizeTorrentProfile(
     {
-      qbtUsername: "",
-      qbtPassword: "",
-      transmissionUsername: "",
-      transmissionPassword: "",
-      delugePassword: "",
+      ...tcState.profiles[index],
+      name: tcEl("tcProfileName").value,
+      client,
+      url: tcEl("tcIp").value,
+      username: client === "deluge" ? "" : tcEl("tcUsername").value,
     },
-    (items) => loadClientAuth(client, items),
+    index,
   );
+  tcState.profiles[index] = profile;
+  tcState.passwords[profile.id] = tcEl("tcPassword").value;
+}
+
+function persistProfiles() {
+  const saved = tcState.profiles.filter((p) => p.url);
+  const ids = new Set(saved.map((p) => p.id));
+  const passwords = Object.fromEntries(
+    Object.entries(tcState.passwords).filter(([id, pw]) => ids.has(id) && pw),
+  );
+  return savePreferences({
+    torrentClientProfiles: saved,
+    torrentClientPasswords: passwords,
+  });
+}
+
+// Persist every profile (one without a URL is kept only while editing)
+function saveTorrentClientSettings() {
+  readFormIntoProfile();
+  renderProfileSelect();
+  return persistProfiles();
+}
+
+function newProfile() {
+  const index = tcState.profiles.length;
+  return normalizeTorrentProfile(
+    {
+      id: createTorrentProfileId(),
+      name: defaultTorrentProfileName("qbittorrent", tcState.profiles),
+      client: "qbittorrent",
+      isDefault: index === 0,
+    },
+    index,
+  );
+}
+
+function switchProfile(id) {
+  tcState.currentId = id;
+  const profile = currentProfile();
+  if (profile) loadProfileIntoForm(profile);
+  renderProfileSelect();
+}
+
+loadStoredPreferences().then((prefs) => {
+  tcState.profiles = normalizeTorrentProfiles(prefs.torrentClientProfiles);
+  tcState.passwords = normalizeTorrentPasswords(prefs.torrentClientPasswords);
+  if (!tcState.profiles.length) tcState.profiles.push(newProfile());
+  switchProfile(tcState.profiles[0].id);
+});
+
+tcEl("tcProfileSelect").addEventListener("change", (e) => {
+  // Read before saving: saving re-renders the list on the old profile.
+  const nextId = e.target.value;
+  saveTorrentClientSettings();
+  switchProfile(nextId);
+});
+
+tcEl("tcProfileAdd").addEventListener("click", () => {
+  if (tcState.profiles.length >= TORRENT_PROFILES_MAX) {
+    tcEl("tcStatus").textContent = `You can have up to ${TORRENT_PROFILES_MAX} clients.`;
+    tcEl("tcStatus").style.color = "#999";
+    return;
+  }
+  saveTorrentClientSettings();
+  const profile = newProfile();
+  tcState.profiles.push(profile);
+  switchProfile(profile.id);
+  tcEl("tcProfileName").focus();
+});
+
+tcEl("tcProfileDelete").addEventListener("click", () => {
+  const profile = currentProfile();
+  if (!profile) return;
+  const label = profile.name || CLIENT_LABELS[profile.client];
+  if (profile.url && !window.confirm(`Delete the client profile "${label}"?`)) return;
+  tcState.profiles = tcState.profiles.filter((p) => p.id !== profile.id);
+  delete tcState.passwords[profile.id];
+  if (!tcState.profiles.length) tcState.profiles.push(newProfile());
+  // Saved without reading the form, which still shows the deleted profile.
+  persistProfiles();
+  forgetProfileLists(profile.id);
+  switchProfile(tcState.profiles[0].id);
+});
+
+// The deleted profile's remembered categories, tags and labels go with it.
+async function forgetProfileLists(id) {
+  const prefs = await loadStoredPreferences();
+  const qbtProfileLists = normalizeQbtProfileLists(prefs.qbtProfileLists);
+  const clientLabelLists = normalizeClientLabelLists(prefs.clientLabelLists);
+  if (!(id in qbtProfileLists) && !(id in clientLabelLists)) return;
+  delete qbtProfileLists[id];
+  delete clientLabelLists[id];
+  await savePreferences({ qbtProfileLists, clientLabelLists });
+}
+
+// Client dropdown change — adjust the fields that depend on it
+tcEl("tcClientSelect").addEventListener("change", (e) => {
+  applyClientUI(e.target.value);
+  // A name that was filled in for the old client follows the new one.
+  const nameInput = tcEl("tcProfileName");
+  if (isAutoTorrentProfileName(nameInput.value)) {
+    nameInput.value = defaultTorrentProfileName(e.target.value, tcState.profiles, tcState.currentId);
+  }
+  tcEl("tcStatus").textContent = "";
 });
 
 // Password show/hide toggle
-document.getElementById("tcPasswordToggle").addEventListener("click", () => {
-  const input = document.getElementById("tcPassword");
-  const btn = document.getElementById("tcPasswordToggle");
+tcEl("tcPasswordToggle").addEventListener("click", () => {
+  const input = tcEl("tcPassword");
+  const btn = tcEl("tcPasswordToggle");
   if (input.type === "password") {
     input.type = "text";
     btn.innerHTML = EYE_SLASH_SVG;
@@ -475,9 +585,14 @@ document.getElementById("tcPasswordToggle").addEventListener("click", () => {
 });
 
 // Save button
-document.getElementById("tcSaveBtn").addEventListener("click", () => {
+tcEl("tcSaveBtn").addEventListener("click", () => {
+  const statusEl = tcEl("tcStatus");
+  if (!tcEl("tcIp").value.trim()) {
+    statusEl.textContent = "Enter a Torrent Client URL first.";
+    statusEl.style.color = "#999";
+    return;
+  }
   saveTorrentClientSettings();
-  const statusEl = document.getElementById("tcStatus");
   statusEl.textContent = "✓ Saved";
   statusEl.style.color = "#4caf50";
   setTimeout(() => {
@@ -546,6 +661,7 @@ function runTorrentConnectionTest(
   statusEl.style.color = "#999";
   chrome.runtime
     .sendMessage({ type: "testConnection", client, url, username, password })
+    .catch((err) => ({ ok: false, error: "connection_failed", message: err?.message }))
     .then((result) => {
       testBtn.disabled = false;
       showTorrentTestResult(result, client, statusEl);

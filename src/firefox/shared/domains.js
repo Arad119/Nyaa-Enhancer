@@ -5,6 +5,7 @@ export const NYAA_DOMAINS = [
   "nyaa.land",
   "nyaa.digital",
   "ny.iss.one",
+  "nyaa.media",
 ];
 
 export const NYAA_MATCHES = NYAA_DOMAINS.map((domain) => `*://*.${domain}/*`);

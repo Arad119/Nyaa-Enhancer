@@ -136,6 +136,36 @@
             "
           >
             <div class="tc-field-group">
+              <label class="tc-label" for="tcProfileSelect"
+                >Client profile
+                <span style="color: #666; font-weight: 400; font-size: 11px"
+                  >(for example a home NAS and a seedbox)</span
+                ></label
+              >
+              <div class="tc-profile-row">
+                <select id="tcProfileSelect" class="tc-select"></select>
+                <button type="button" id="tcProfileAdd" class="tc-btn tc-btn-small" title="Add another client">
+                  + New
+                </button>
+                <button type="button" id="tcProfileDelete" class="tc-btn tc-btn-small tc-btn-danger" title="Delete this client profile">
+                  Delete
+                </button>
+              </div>
+            </div>
+
+            <div class="tc-field-group">
+              <label class="tc-label" for="tcProfileName">Profile name</label>
+              <input
+                type="text"
+                id="tcProfileName"
+                class="tc-input"
+                maxlength="40"
+                placeholder="e.g. Home NAS"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="tc-field-group">
               <label class="tc-label">Client</label>
               <select id="tcClientSelect" class="tc-select">
                 <option value="qbittorrent">qBittorrent</option>
@@ -226,6 +256,21 @@
                 </button>
               </div>
             </div>
+
+            <p id="tcSettingsNote" class="tc-hint tc-settings-note">
+              Only the connection is set up here. Send options (default client, save
+              path, add paused, <span id="tcSettingsWhat">categories and tags</span>
+              and so on) are on the
+              <a
+                href="/settings"
+                id="tcSettingsLink"
+                class="ne-settings-page-link"
+                data-section="ne-settings-qbt"
+                target="_blank"
+                style="color: #337ab7"
+                >Settings page</a
+              >, in this client's own section, once you've tested and saved it.
+            </p>
 
             <div class="tc-actions">
               <button type="button" id="tcTestBtn" class="tc-btn tc-btn-test">

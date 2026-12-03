@@ -1,8 +1,13 @@
 import {
+  chunkList,
   detectClientFromBody,
   extractInfohash,
+  forgetSession,
+  getSession,
   isValidQbtVersion,
   probeAlternateClients,
+  rememberSession,
+  sessionKey,
   wrongClientResult,
 } from "./detect.js";
 
@@ -55,52 +60,178 @@ export async function testQbt(baseUrl, username, password) {
   return { ok: false, error: "connection_failed" };
 }
 
-export async function sendQbt(
-  baseUrl,
-  username,
-  password,
-  magnetUrl,
-  category,
-  tags,
-) {
+// Tests and logs in once per minute instead of before every request.
+async function ensureQbtSession(baseUrl, username, password) {
+  const key = sessionKey("qbittorrent", baseUrl, username);
+  if (getSession(key)) return { ok: true, key, cached: true };
   const check = await testQbt(baseUrl, username, password);
   if (!check.ok) return check;
-  if (username && password) {
-    if ((await qbtLogin(baseUrl, username, password)) === "Fails.") {
-      return { ok: false, error: "auth_failed" };
-    }
+  rememberSession(key);
+  return { ok: true, key, cached: false };
+}
+
+// options: { magnetUrl, torrentFile: { data, name }, category, tags, savePath,
+// paused, sequential, firstLastPiece, rename }
+export async function sendQbt(baseUrl, username, password, options = {}) {
+  const session = await ensureQbtSession(baseUrl, username, password);
+  if (!session.ok) return session;
+  const result = await addQbtTorrent(baseUrl, options);
+  if (result.error === "auth_required" && session.cached) {
+    forgetSession(session.key);
+    return sendQbt(baseUrl, username, password, options);
   }
-  const infohash = extractInfohash(magnetUrl);
+  return result;
+}
+
+async function addQbtTorrent(baseUrl, options) {
+  const infohash = extractInfohash(options.magnetUrl || "");
   if (infohash) {
     const chk = await fetch(
       `${baseUrl}/api/v2/torrents/info?hashes=${infohash}`,
       { credentials: "include" },
     );
+    if (chk.status === 403) return { ok: false, error: "auth_required" };
     if (chk.ok) {
       const list = await chk.json();
       if (Array.isArray(list) && list.length > 0)
         return { ok: false, error: "already_exists" };
     }
   }
-  const bodyParts = [`urls=${encodeURIComponent(magnetUrl)}`];
-  if (category && category.trim()) {
-    bodyParts.push(`category=${encodeURIComponent(category.trim())}`);
+  const form = new FormData();
+  if (options.torrentFile?.data) {
+    form.append(
+      "torrents",
+      new Blob([options.torrentFile.data], { type: "application/x-bittorrent" }),
+      options.torrentFile.name || "torrent.torrent",
+    );
+  } else {
+    form.append("urls", options.magnetUrl);
   }
-  if (tags && Array.isArray(tags) && tags.length > 0) {
-    const tagStr = tags.filter((t) => t && t.trim()).join(",");
-    if (tagStr) {
-      bodyParts.push(`tags=${encodeURIComponent(tagStr)}`);
-    }
+  if (options.category?.trim()) form.append("category", options.category.trim());
+  const tagStr = (Array.isArray(options.tags) ? options.tags : [])
+    .filter((t) => t && t.trim())
+    .join(",");
+  if (tagStr) form.append("tags", tagStr);
+  if (options.savePath?.trim()) form.append("savepath", options.savePath.trim());
+  if (options.paused) {
+    // qBittorrent 5 renamed "paused" to "stopped"; older versions ignore it.
+    form.append("paused", "true");
+    form.append("stopped", "true");
   }
+  if (options.sequential) form.append("sequentialDownload", "true");
+  if (options.firstLastPiece) form.append("firstLastPiecePrio", "true");
+  if (options.rename?.trim()) form.append("rename", options.rename.trim());
   const resp = await fetch(`${baseUrl}/api/v2/torrents/add`, {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: bodyParts.join("&"),
+    body: form,
     credentials: "include",
   });
-  if (resp.ok) return { ok: true };
+  if (resp.ok) {
+    const text = (await resp.text()).trim();
+    if (/^fails\.?$/i.test(text)) return { ok: false, error: "request_failed" };
+    return { ok: true };
+  }
   if (resp.status === 403) return { ok: false, error: "auth_required" };
+  if (resp.status === 415) return { ok: false, error: "invalid_torrent" };
   return { ok: false, error: "request_failed" };
+}
+
+function qbtStatus(state) {
+  switch (state) {
+    case "downloading":
+    case "forcedDL":
+    case "stalledDL":
+      return "downloading";
+    case "metaDL":
+    case "forcedMetaDL":
+      return "metadata";
+    case "uploading":
+    case "forcedUP":
+    case "stalledUP":
+      return "seeding";
+    case "pausedDL":
+    case "stoppedDL":
+      return "paused";
+    case "pausedUP":
+    case "stoppedUP":
+      return "completed";
+    case "queuedDL":
+    case "queuedUP":
+      return "queued";
+    case "checkingDL":
+    case "checkingUP":
+    case "checkingResumeData":
+    case "allocating":
+    case "moving":
+      return "checking";
+    case "error":
+    case "missingFiles":
+      return "error";
+    default:
+      return "unknown";
+  }
+}
+
+// hashes: only these torrents (the ones on the page).
+export async function listQbtTorrents(baseUrl, username, password, hashes = [], retried = false) {
+  const session = await ensureQbtSession(baseUrl, username, password);
+  if (!session.ok) return session;
+  const torrents = {};
+  for (const chunk of chunkList(hashes, 100)) {
+    const resp = await fetch(
+      `${baseUrl}/api/v2/torrents/info?hashes=${chunk.join("|")}`,
+      { credentials: "include" },
+    );
+    if (resp.status === 403) {
+      forgetSession(session.key);
+      if (session.cached && !retried) {
+        return listQbtTorrents(baseUrl, username, password, hashes, true);
+      }
+      return { ok: false, error: "auth_required" };
+    }
+    if (!resp.ok) return { ok: false, error: "request_failed" };
+    const list = await resp.json();
+    if (!Array.isArray(list)) return { ok: false, error: "request_failed" };
+    for (const item of list) {
+      const status = { status: qbtStatus(item.state), progress: Number(item.progress) || 0 };
+      for (const hash of [item.hash, item.infohash_v1]) {
+        if (typeof hash === "string" && hash) torrents[hash.toLowerCase()] = status;
+      }
+    }
+  }
+  return { ok: true, torrents };
+}
+
+async function qbtPost(baseUrl, path, params) {
+  return fetch(`${baseUrl}/api/v2/torrents/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params).toString(),
+    credentials: "include",
+  });
+}
+
+// action: "pause" | "resume" | "remove" (keeps the downloaded files)
+export async function qbtTorrentAction(baseUrl, username, password, hash, action, retried = false) {
+  const session = await ensureQbtSession(baseUrl, username, password);
+  if (!session.ok) return session;
+  let resp;
+  if (action === "remove") {
+    resp = await qbtPost(baseUrl, "delete", { hashes: hash, deleteFiles: "false" });
+  } else {
+    // qBittorrent 5 renamed pause/resume to stop/start.
+    const [current, legacy] = action === "pause" ? ["stop", "pause"] : ["start", "resume"];
+    resp = await qbtPost(baseUrl, current, { hashes: hash });
+    if (resp.status === 404) resp = await qbtPost(baseUrl, legacy, { hashes: hash });
+  }
+  if (resp.status === 403) {
+    forgetSession(session.key);
+    if (session.cached && !retried) {
+      return qbtTorrentAction(baseUrl, username, password, hash, action, true);
+    }
+    return { ok: false, error: "auth_required" };
+  }
+  return resp.ok ? { ok: true } : { ok: false, error: "request_failed" };
 }
 
 export async function fetchQbtCategoriesAndTags(baseUrl, username, password) {

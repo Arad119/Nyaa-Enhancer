@@ -99,6 +99,13 @@ export function getSiteCategories() {
     : groupsFromPairs(FALLBACK_CATEGORIES[getCategorySite()]);
 }
 
+// Category groups for either site. The page's own dropdown is used when it
+// belongs to that site; otherwise the built-in list.
+export function getCategoryGroupsForSite(site) {
+  if (site === getCategorySite()) return getSiteCategories();
+  return groupsFromPairs(FALLBACK_CATEGORIES[site] || FALLBACK_CATEGORIES.nyaa);
+}
+
 export function findCategoryLabel(groups, id) {
   for (const group of groups) {
     if (group.id === id) return group.label;

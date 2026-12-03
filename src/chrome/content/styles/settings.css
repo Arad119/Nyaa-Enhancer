@@ -1,7 +1,7 @@
 /* ── Settings Page ─────────────────────────────────────────────────────── */
 
 .ne-settings-page {
-  max-width: 960px;
+  max-width: 1040px;
   margin: 0 auto;
   padding: 20px 16px 48px;
 }
@@ -32,6 +32,90 @@
 
 .ne-settings-page__subtitle a:hover {
   text-decoration: underline;
+}
+
+/* "What's in the popup?" note beside the intro line */
+.ne-settings-info {
+  position: relative;
+  display: inline-block;
+}
+
+.ne-settings-info__btn {
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: #337ab7;
+  cursor: help;
+  font: inherit;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+
+.ne-settings-info__btn:hover,
+.ne-settings-info.is-open .ne-settings-info__btn {
+  text-decoration: underline;
+}
+
+.ne-settings-info__btn:focus-visible {
+  outline: 2px solid #4caf50;
+  outline-offset: 2px;
+}
+
+.ne-settings-info__pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 1000;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  color: #555;
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -4px);
+  transition: opacity 0.15s, transform 0.15s, visibility 0.15s;
+}
+
+/* Bridges the gap so the pointer can move onto the note */
+.ne-settings-info__pop::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -10px;
+  height: 10px;
+}
+
+.ne-settings-info:hover .ne-settings-info__pop,
+.ne-settings-info__btn:focus-visible + .ne-settings-info__pop,
+.ne-settings-info.is-open .ne-settings-info__pop {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.ne-settings-info.is-dismissed:not(.is-open) .ne-settings-info__pop {
+  opacity: 0;
+  visibility: hidden;
+}
+
+body.dark .ne-settings-info__btn {
+  color: #5fa8e8;
+}
+
+body.dark .ne-settings-info__pop {
+  background: #2b2b2b;
+  border-color: #444;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: #ccc;
 }
 
 .ne-settings-search {
@@ -162,63 +246,327 @@ body.dark .ne-settings-search__field input[type="search"] {
 
 .ne-settings-layout {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   gap: 28px;
   align-items: start;
 }
 
+/* Sidebar: a card of folding groups. Only the group you're reading is open,
+   so it fits the window; the scroll below is just a fallback for very short
+   windows. Its surface is the same see-through tint as the section cards, so
+   it sits on Nyaa's own background like they do. */
 .ne-settings-nav {
+  --ne-nav-surface: rgba(0, 0, 0, 0.06);
+  --ne-nav-active: #fff;
+  --ne-nav-tile: 16%;
+  --ne-nav-text: #3d434a;
+  --ne-nav-muted: #8a949e;
+  --ne-nav-hover: rgba(0, 0, 0, 0.045);
+  --ne-nav-rail: rgba(0, 0, 0, 0.09);
   position: sticky;
   top: 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.08);
-  border-radius: 10px;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  gap: 2px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  padding: 8px;
+  background: var(--ne-nav-surface);
+  border-radius: 12px;
+}
+
+.ne-settings-nav::-webkit-scrollbar {
+  display: none;
 }
 
 body.dark .ne-settings-nav {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.08);
+  --ne-nav-surface: rgba(255, 255, 255, 0.04);
+  --ne-nav-active: rgba(255, 255, 255, 0.08);
+  --ne-nav-tile: 24%;
+  --ne-nav-text: #d3d7dc;
+  --ne-nav-muted: #8f979f;
+  --ne-nav-hover: rgba(255, 255, 255, 0.05);
+  --ne-nav-rail: rgba(255, 255, 255, 0.1);
+}
+
+.ne-settings-nav__group {
+  --ne-nav-accent: #4caf50;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  transition: background 0.2s;
+}
+
+.ne-settings-nav__group.is-open {
+  background: color-mix(in srgb, var(--ne-nav-accent) 6%, transparent);
+}
+
+.ne-settings-nav__heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ne-nav-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.ne-settings-nav__heading:hover {
+  background: var(--ne-nav-hover);
+}
+
+.ne-settings-nav__heading:focus-visible {
+  outline: 2px solid var(--ne-nav-accent);
+  outline-offset: -2px;
+}
+
+.ne-settings-nav__tile {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ne-nav-accent) var(--ne-nav-tile), transparent);
+  color: var(--ne-nav-accent);
+  font-size: 13px;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
+}
+
+body.dark .ne-settings-nav__tile {
+  color: color-mix(in srgb, var(--ne-nav-accent) 70%, #fff);
+}
+
+.ne-settings-nav__group.has-active .ne-settings-nav__tile {
+  background: var(--ne-nav-accent);
+  color: #fff;
+  box-shadow: 0 3px 10px color-mix(in srgb, var(--ne-nav-accent) 40%, transparent);
+}
+
+.ne-settings-nav__heading-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-settings-nav__chevron {
+  flex-shrink: 0;
+  width: 12px;
+  color: var(--ne-nav-muted);
+  font-size: 10px;
+  transition: transform 0.2s;
+}
+
+.ne-settings-nav__group.is-open .ne-settings-nav__chevron {
+  transform: rotate(180deg);
+}
+
+/* Folding: rows go from 0fr to 1fr so the height animates without measuring */
+.ne-settings-nav__items {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.22s ease,
+    visibility 0s linear 0.22s;
+}
+
+.ne-settings-nav__group.is-open .ne-settings-nav__items,
+.ne-settings-page.ne-settings-is-searching .ne-settings-nav__items {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.22s ease,
+    visibility 0s;
+}
+
+.ne-settings-page.ne-settings-is-searching .ne-settings-nav__chevron {
+  transform: rotate(180deg);
+}
+
+.ne-settings-nav__items-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow: hidden;
+  margin-left: 21px;
+  padding: 0 6px 0 10px;
+}
+
+/* Spacing lives on the links, so a closed group leaves nothing behind */
+.ne-settings-nav__link:first-child {
+  margin-top: 2px;
+}
+
+.ne-settings-nav__link:last-child {
+  margin-bottom: 8px;
+}
+
+/* The rail the links hang off, lined up under the group's icon */
+.ne-settings-nav__items-inner::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 8px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ne-nav-rail);
 }
 
 .ne-settings-nav__link {
-  display: block;
-  padding: 9px 12px;
-  border-radius: 6px;
-  color: #666;
-  text-decoration: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ne-nav-text);
+  opacity: 0.85;
+  font-family: inherit;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
   transition:
     background 0.15s,
-    color 0.15s;
-  border: none;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  font-family: inherit;
+    color 0.15s,
+    opacity 0.15s;
 }
 
-body.dark .ne-settings-nav__link {
-  color: #aaa;
+.ne-settings-nav__link .fa {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--ne-nav-muted);
+  transition: color 0.15s;
+}
+
+.ne-settings-nav__link span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ne-settings-nav__link:hover {
-  background: rgba(51, 122, 183, 0.12);
-  color: #337ab7;
+  background: var(--ne-nav-hover);
+  opacity: 1;
   text-decoration: none;
 }
 
+.ne-settings-nav__link:focus-visible {
+  outline: 2px solid var(--ne-nav-accent);
+  outline-offset: -2px;
+}
+
 .ne-settings-nav__link.is-active {
-  background: rgba(76, 175, 80, 0.15);
-  color: #4caf50;
+  background: var(--ne-nav-active);
+  color: var(--ne-nav-accent);
+  opacity: 1;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 body.dark .ne-settings-nav__link.is-active {
-  color: #66bb6a;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+
+.ne-settings-nav__link.is-active .fa {
+  color: var(--ne-nav-accent);
+}
+
+/* The rail lights up beside the active link */
+.ne-settings-nav__link.is-active::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: -10px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ne-nav-accent);
+}
+
+body.dark .ne-settings-nav__link.is-active,
+body.dark .ne-settings-nav__link.is-active .fa {
+  color: color-mix(in srgb, var(--ne-nav-accent) 75%, #fff);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ne-settings-nav__items,
+  .ne-settings-nav__chevron,
+  .ne-settings-nav__tile {
+    transition: none !important;
+  }
+}
+
+.ne-settings-nav__group.ne-settings-search-hidden,
+.ne-settings-group-heading.ne-settings-search-hidden {
+  display: none !important;
+}
+
+/* Group headings between sections in the page */
+.ne-settings-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 -6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #8a949e;
+}
+
+.ne-settings-group-heading::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.1);
+}
+
+body.dark .ne-settings-group-heading {
+  color: #7f8891;
+}
+
+body.dark .ne-settings-group-heading::after {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ne-settings-main > .ne-settings-group-heading:first-of-type {
+  margin-top: 0;
+}
+
+/* "Section" jump menu that replaces the sidebar on narrow screens */
+.ne-settings-jump {
+  display: none;
 }
 
 .ne-settings-main {
@@ -244,17 +592,32 @@ body.dark .ne-settings-section {
   align-items: center;
   gap: 10px;
   margin: 0 0 6px;
-  font-size: 1.15rem;
-  color: #337ab7;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #24313d;
 }
 
 body.dark .ne-settings-section__title {
-  color: #5dade2;
+  color: #e8eaed;
 }
 
 .ne-settings-section__title .fa {
-  font-size: 1rem;
-  opacity: 0.85;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: rgba(51, 122, 183, 0.12);
+  color: #337ab7;
+  font-size: 14px;
+}
+
+body.dark .ne-settings-section__title .fa {
+  background: rgba(93, 173, 226, 0.14);
+  color: #5dade2;
 }
 
 .ne-settings-section__desc {
@@ -684,9 +1047,19 @@ body.dark .ne-settings-hl-item {
     align-items: stretch;
   }
 
-  .ne-settings-monitor-item .ne-settings-btn {
+  .ne-settings-monitor-item > .ne-settings-btn {
     width: 100%;
     text-align: center;
+  }
+
+  .ne-settings-monitor-item__actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .ne-settings-client-test {
+    max-width: none;
+    text-align: left;
   }
 
   .ne-settings-keyword-add {
@@ -1358,24 +1731,6 @@ body:not(.dark) .ne-similar-cache-usage__total {
     max-width: none;
   }
 
-  .ne-settings-nav {
-    position: static;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
-    gap: 6px;
-    padding: 10px;
-  }
-
-  .ne-settings-nav__link {
-    white-space: nowrap;
-    flex-shrink: 0;
-    padding: 8px 14px;
-    font-size: 12px;
-  }
-
   .ne-settings-section {
     padding: 16px;
   }
@@ -1385,6 +1740,11 @@ body:not(.dark) .ne-similar-cache-usage__total {
     grid-template-columns: 1fr;
   }
 
+}
+
+/* Only on phones does a toggle drop below its label; wider screens keep
+   the label and switch on one line. */
+@media (max-width: 480px) {
   .ne-settings-row {
     flex-direction: column;
     align-items: flex-start;
@@ -1670,4 +2030,501 @@ body.dark .ne-cloud-status__value--error {
 
 #ne-settings-cloud-options {
   margin-top: 16px;
+}
+
+/* ── Monitoring: scope form, per-monitor filter switch ────────────────────── */
+
+.ne-settings-page .ne-monitor-form {
+  --ne-mon-field: rgba(255, 255, 255, 0.6);
+  --ne-mon-border: rgba(0, 0, 0, 0.15);
+  --ne-mon-text: inherit;
+  --ne-mon-muted: #888;
+}
+
+body.dark .ne-settings-page .ne-monitor-form {
+  --ne-mon-field: rgba(0, 0, 0, 0.25);
+  --ne-mon-border: rgba(255, 255, 255, 0.12);
+}
+
+.ne-settings-monitor-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: -6px 0 16px;
+}
+
+.ne-settings-keyword-add select {
+  padding: 8px 10px;
+  font-size: 13px;
+  border: 1px solid var(--ne-mon-border, rgba(0, 0, 0, 0.15));
+  border-radius: 6px;
+  background: var(--ne-mon-field, rgba(255, 255, 255, 0.6));
+  color: inherit;
+  font-family: inherit;
+}
+
+.ne-settings-keyword-add + .ne-settings-status {
+  margin: -8px 0 12px;
+  min-height: 0;
+}
+
+.ne-settings-monitor-item__filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: #888;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ne-settings-monitor-item__filters input {
+  margin: 0;
+  accent-color: #337ab7;
+}
+
+.ne-settings-monitor-item__error {
+  color: #e53935;
+  font-weight: 600;
+}
+
+/* ── Keyboard shortcuts ───────────────────────────────────────────────────── */
+
+.ne-shortcut-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ne-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+body.dark .ne-shortcut-row {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+.ne-shortcut-row:last-child {
+  border-bottom: none;
+}
+
+.ne-shortcut-key {
+  flex-shrink: 0;
+  min-width: 96px;
+  padding: 6px 12px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.7);
+  color: inherit;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+body.dark .ne-shortcut-key {
+  background: rgba(0, 0, 0, 0.3);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.ne-shortcut-key:hover:not(:disabled) {
+  border-color: #337ab7;
+}
+
+.ne-shortcut-key.is-unset {
+  color: #999;
+  font-family: inherit;
+  font-weight: 400;
+  font-style: italic;
+}
+
+.ne-shortcut-key.is-recording {
+  border-color: #337ab7;
+  box-shadow: 0 0 0 3px rgba(51, 122, 183, 0.25);
+  font-family: inherit;
+  font-weight: 500;
+}
+
+#ne-shortcuts-options.is-disabled {
+  opacity: 0.45;
+}
+
+#ne-client-profiles-list {
+  margin-bottom: 16px;
+}
+
+.ne-settings-monitor-item__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ne-settings-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+body.dark .ne-settings-icon-btn {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.ne-settings-icon-btn:hover:not(:disabled) {
+  border-color: #337ab7;
+  color: #337ab7;
+}
+
+.ne-settings-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ne-settings-monitor-item.is-muted .ne-settings-monitor-item__title {
+  opacity: 0.6;
+}
+
+.ne-settings-monitor-item__muted {
+  color: #d97706;
+  font-weight: 600;
+}
+
+/* ── Regex tester (Highlights) and client Test all ────────────────────────── */
+
+.ne-settings-match-hint {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  color: #888;
+}
+
+.ne-settings-match-hint:empty {
+  display: none;
+}
+
+.ne-settings-match-hint.is-error {
+  color: #e53935;
+}
+
+.ne-settings-match-hint.is-ok {
+  color: #43a047;
+}
+
+.ne-settings-hl-test {
+  margin-top: 8px;
+}
+
+.ne-settings-client-test {
+  flex-shrink: 0;
+  max-width: 45%;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.ne-settings-client-test.is-ok {
+  color: #43a047;
+}
+
+.ne-settings-client-test.is-error {
+  color: #e53935;
+}
+
+.ne-settings-client-test.is-pending {
+  color: #888;
+  font-weight: 400;
+}
+
+.ne-settings-client-name {
+  color: inherit;
+}
+
+#ne-settings-clients .ne-similar-cache-actions {
+  margin-bottom: 12px;
+}
+
+/* Client picker in the qBittorrent, Transmission and Deluge sections */
+.ne-settings-client-picker {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+body.dark .ne-settings-client-picker {
+  border-top-color: rgba(255, 255, 255, 0.07);
+}
+
+.ne-settings-client-picker__label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #777;
+}
+
+body.dark .ne-settings-client-picker__label {
+  color: #9aa4ad;
+}
+
+.ne-settings-client-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ne-settings-client-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 7px 12px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: inherit;
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.ne-settings-client-tab:hover {
+  border-color: #40c057;
+}
+
+.ne-settings-client-tab:focus-visible {
+  outline: 2px solid #40c057;
+  outline-offset: 2px;
+}
+
+.ne-settings-client-tab .fa {
+  color: #999;
+}
+
+.ne-settings-client-tab[aria-pressed="true"] {
+  background: color-mix(in srgb, #40c057 14%, transparent);
+  border-color: #40c057;
+  cursor: default;
+}
+
+.ne-settings-client-tab[aria-pressed="true"] .fa {
+  color: #2f9e44;
+}
+
+.ne-settings-client-tab__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-settings-client-tab__badge {
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #666;
+  background: rgba(0, 0, 0, 0.07);
+  border-radius: 999px;
+}
+
+body.dark .ne-settings-client-tab {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+body.dark .ne-settings-client-tab[aria-pressed="true"] {
+  background: color-mix(in srgb, #40c057 20%, transparent);
+  border-color: #51cf66;
+}
+
+body.dark .ne-settings-client-tab[aria-pressed="true"] .fa {
+  color: #69db7c;
+}
+
+body.dark .ne-settings-client-tab__badge {
+  color: #c1c8cf;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ne-settings-client-copy {
+  max-width: 420px;
+  margin-top: 12px;
+}
+
+.ne-settings-client-copy[hidden] {
+  display: none;
+}
+
+/* Transmission and Deluge: the label list sits under the defaults. */
+.ne-settings-section > .ne-settings-qbt-manage {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+body.dark .ne-settings-section > .ne-settings-qbt-manage {
+  border-top-color: rgba(255, 255, 255, 0.07);
+}
+
+.ne-settings-client-refresh {
+  margin-top: 14px;
+}
+
+/* Per-shortcut on/off switches */
+.ne-shortcut-row .ne-settings-row__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.ne-shortcut-toggle {
+  flex-shrink: 0;
+}
+
+.ne-shortcut-row.is-off .ne-settings-row__info,
+.ne-shortcut-row.is-off .ne-shortcut-key {
+  opacity: 0.45;
+}
+
+/* ── Narrow screens: sidebar becomes a sticky "Section" menu ─────────────── */
+
+@media (max-width: 900px) {
+  .ne-settings-layout {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .ne-settings-nav {
+    display: none;
+  }
+
+  .ne-settings-jump {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 -16px 16px;
+    padding: 10px 16px;
+    background: rgba(255, 255, 255, 0.94);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    backdrop-filter: blur(6px);
+  }
+
+  body.dark .ne-settings-jump {
+    background: rgba(30, 31, 34, 0.94);
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+  }
+
+  .ne-settings-jump__label {
+    flex-shrink: 0;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #8a949e;
+  }
+
+  .ne-settings-jump select {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    border-radius: 8px;
+    background: #fff;
+    color: #222;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  body.dark .ne-settings-jump select {
+    background: #2a2b2f;
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #eee;
+  }
+
+  .ne-settings-jump select:focus {
+    outline: none;
+    border-color: #337ab7;
+    box-shadow: 0 0 0 3px rgba(51, 122, 183, 0.18);
+  }
+
+  .ne-settings-section {
+    scroll-margin-top: 72px;
+  }
+
+  .ne-settings-page.ne-settings-search-no-results .ne-settings-jump {
+    display: none;
+  }
+}
+
+/* The page is narrower than the sidebar layout needs between 900 and 1000px */
+@media (min-width: 901px) and (max-width: 1040px) {
+  .ne-settings-layout {
+    grid-template-columns: 208px minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .ne-settings-nav__heading-label {
+    white-space: normal;
+  }
+}
+
+.ne-settings-privacy-link {
+  margin: 14px 0 0;
+}
+
+/* Default labels/tags chips sit straight under their title. */
+.ne-settings-subsection .ne-chip-list {
+  margin-top: 4px;
+}
+
+.ne-settings-row__hint.ne-chip-hint {
+  display: block;
+  margin: -4px 0 10px;
+}
+
+/* Send options under each client picker */
+.ne-client-options[hidden] {
+  display: none;
+}
+
+.ne-client-options .ne-settings-rows {
+  margin-bottom: 14px;
+}
+
+.ne-client-options__path {
+  max-width: 560px;
+}
+
+.ne-client-options__path .ne-settings-status {
+  display: block;
+  min-height: 16px;
+  margin-top: 4px;
 }

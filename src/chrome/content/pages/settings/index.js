@@ -12,8 +12,71 @@ import {
   isExtensionPage,
   sendMessageToNyaaTabs,
 } from "../../../shared/domains.js";
-import { getKeywordSearchUrl, setNyaaOriginFallback } from "../../../shared/urls.js";
-import { NE_DEFAULT_HIGHLIGHT_COLOR, checkMonitoredUsers, getHighlightRules, handleSettingChange, normalizeHighlightColor } from "../../internal.js";
+import { getCurrentNyaaSite, setNyaaOriginFallback } from "../../../shared/urls.js";
+import {
+  TORRENT_CLIENTS,
+  TORRENT_CLIENT_LABELS,
+  TORRENT_PROFILES_MAX,
+  TORRENT_PROFILE_NAME_MAX,
+  createTorrentProfileId,
+  defaultTorrentProfileName,
+  getDefaultTorrentProfiles,
+  cleanClientLabel,
+  getLabelLists,
+  getQbtLists,
+  getTorrentProfilePassword,
+  getTorrentProfiles,
+  hasLabelProfile,
+  hasQbtProfile,
+  isAutoTorrentProfileName,
+  normalizeClientLabelLists,
+  normalizeQbtProfileLists,
+  normalizeTorrentPasswords,
+  normalizeTorrentProfile,
+  normalizeTorrentProfiles,
+  withLabelLists,
+  withQbtLists,
+} from "../../../shared/torrent-profiles.js";
+import {
+  CLIENT_STATUS_REFRESH_OPTIONS,
+  normalizeClientStatusRefresh,
+} from "../../features/client-status/index.js";
+import { showNotification } from "../../core/notifications.js";
+import { NE_DEFAULT_HIGHLIGHT_COLOR, checkMonitoredUsers, escapeHtml, getHighlightRules, handleSettingChange, normalizeHighlightColor } from "../../internal.js";
+import {
+  MONITOR_CHECK_OPTIONS,
+  MONITOR_SITES,
+  MONITOR_SITE_LABELS,
+  addKeywordMonitor,
+  addUserMonitor,
+  getMonitorPageUrl,
+  isMonitorMuted,
+  keywordScopeFieldsHtml,
+  loadMonitorData,
+  monitorDisplayName,
+  monitorScopeLabel,
+  moveMonitor,
+  mutedLabel,
+  normalizeMonitorCheckMinutes,
+  openMonitorEditor,
+  openMonitorModal,
+  readKeywordScopeFields,
+  removeMonitor,
+  runMonitorChecks,
+  stateOf,
+  wireKeywordScopeFields,
+} from "../../features/monitoring/index.js";
+import {
+  KEYBOARD_ACTIONS,
+  comboFromEvent,
+  formatCombo,
+  getDisabledShortcuts,
+  getShortcutBindings,
+} from "../../features/keyboard-shortcuts/index.js";
+import { keywordMatchesTitle, regexKeywordError } from "../../core/release.js";
+import { trapFocus } from "../../core/focus-trap.js";
+import { renderChipList } from "../../core/chips.js";
+import { findMatchingHighlightRule } from "../../features/highlights/index.js";
 import { NAVBAR_VISIBILITY_TOGGLES } from "../../features/navbar/index.js";
 import { clearSimilarCaches, formatSimilarCacheBytes, getBytesInUse, getSimilarCacheUsage, isSimilarCacheKey } from "../../features/similar/cache.js";
 import { XEM_ALL_NAMES_STORAGE_KEYS, clearXemNameCache } from "../../features/quick-search/index.js";
@@ -35,28 +98,87 @@ import {
 
 // ── Settings Page ───────────────────────────────────────────────────────────
 
-export const NE_SETTINGS_NAV_SECTIONS = [
-  { id: "ne-settings-download", label: "Download" },
-  { id: "ne-settings-interface", label: "Interface" },
-  { id: "ne-settings-navbar", label: "Navbar" },
-  { id: "ne-settings-filters", label: "Filters" },
-  { id: "ne-settings-quicksearch", label: "Quick Search" },
-  { id: "ne-settings-autoload", label: "Auto-load" },
-  { id: "ne-settings-history", label: "History" },
-  { id: "ne-settings-view", label: "View Page" },
-  { id: "ne-settings-monitoring", label: "Monitoring" },
-  { id: "ne-settings-animetosho", label: "AnimeTosho" },
-  { id: "ne-settings-amenzb", label: "ameNZB" },
-  { id: "ne-settings-nekobt", label: "nekoBT" },
-  { id: "ne-settings-tsukihime", label: "Tsukihime" },
-  { id: "ne-settings-similar", label: "Similar Anime" },
-  { id: "ne-settings-features", label: "Additional Features" },
-  { id: "ne-settings-highlights", label: "Highlights" },
-  { id: "ne-settings-qbt", label: "qBittorrent" },
-  { id: "ne-settings-cloud", label: "Cloud Sync" },
-  { id: "ne-settings-cache", label: "Cache" },
-  { id: "ne-settings-backup", label: "Backup & Reset" },
+// Sections are grouped in the sidebar (and in the page, which follows the
+// same order) so the list stays scannable as it grows.
+export const NE_SETTINGS_NAV_GROUPS = [
+  {
+    id: "general",
+    icon: "fa-cog",
+    accent: "#5c7cfa",
+    label: "General",
+    items: [
+      { id: "ne-settings-interface", label: "Interface", icon: "fa-sliders" },
+      { id: "ne-settings-navbar", label: "Navbar", icon: "fa-bars" },
+      { id: "ne-settings-shortcuts", label: "Keyboard Shortcuts", icon: "fa-keyboard-o" },
+      { id: "ne-settings-download", label: "Download", icon: "fa-download" },
+      { id: "ne-settings-features", label: "Additional Features", icon: "fa-star" },
+    ],
+  },
+  {
+    id: "browsing",
+    icon: "fa-compass",
+    accent: "#15aabf",
+    label: "Browsing",
+    items: [
+      { id: "ne-settings-filters", label: "Filters", icon: "fa-filter" },
+      { id: "ne-settings-highlights", label: "Highlights", icon: "fa-paint-brush" },
+      { id: "ne-settings-quicksearch", label: "Quick Search", icon: "fa-search" },
+      { id: "ne-settings-autoload", label: "Auto-load", icon: "fa-bolt" },
+      { id: "ne-settings-view", label: "View Page", icon: "fa-file-text-o" },
+      { id: "ne-settings-similar", label: "Similar Anime", icon: "fa-random" },
+    ],
+  },
+  {
+    id: "tracking",
+    icon: "fa-eye",
+    accent: "#f08c00",
+    label: "Monitoring & History",
+    items: [
+      { id: "ne-settings-monitoring", label: "Monitoring", icon: "fa-bell" },
+      { id: "ne-settings-history", label: "History", icon: "fa-history" },
+    ],
+  },
+  {
+    id: "clients",
+    icon: "fa-cloud-download",
+    accent: "#40c057",
+    label: "Torrent clients",
+    items: [
+      { id: "ne-settings-clients", label: "Torrent Clients", icon: "fa-cloud-upload" },
+      { id: "ne-settings-qbt", label: "qBittorrent", icon: "fa-tags" },
+      { id: "ne-settings-transmission", label: "Transmission", icon: "fa-tags" },
+      { id: "ne-settings-deluge", label: "Deluge", icon: "fa-tags" },
+    ],
+  },
+  {
+    id: "sites",
+    icon: "fa-globe",
+    accent: "#be4bdb",
+    label: "Other sites",
+    items: [
+      { id: "ne-settings-animetosho", label: "AnimeTosho", icon: "fa-external-link" },
+      { id: "ne-settings-amenzb", label: "ameNZB", icon: "fa-external-link" },
+      { id: "ne-settings-nekobt", label: "nekoBT", icon: "fa-external-link" },
+      { id: "ne-settings-tsukihime", label: "Tsukihime", icon: "fa-external-link" },
+    ],
+  },
+  {
+    id: "data",
+    icon: "fa-archive",
+    accent: "#fa5252",
+    label: "Your data",
+    items: [
+      { id: "ne-settings-cloud", label: "Cloud Sync", icon: "fa-cloud" },
+      { id: "ne-settings-backup", label: "Backup & Reset", icon: "fa-database" },
+      { id: "ne-settings-cache", label: "Cache", icon: "fa-hdd-o" },
+      { id: "ne-settings-privacy", label: "Privacy", icon: "fa-shield" },
+    ],
+  },
 ];
+
+export const NE_SETTINGS_NAV_SECTIONS = NE_SETTINGS_NAV_GROUPS.flatMap((group) =>
+  group.items.map((item) => ({ ...item, group: group.id })),
+);
 
 export function neSettingsCreateToggleRow(settingKey, label, hint = "", dependsOn = null) {
   const row = document.createElement("div");
@@ -226,8 +348,8 @@ export function neSettingsWireToggles() {
       if (settingKey === "similarUseTmdbRecs") {
         neSettingsUpdateSimilarTmdbDisclaimer(newState);
       }
-      if (settingKey === "qbtPromptOnSend") {
-        neSettingsSaveQbtDefaults();
+      if (settingKey === "keyboardShortcutsEnabled") {
+        neSettingsUpdateShortcutsSection(newState);
       }
     });
   });
@@ -288,15 +410,7 @@ export function neSettingsApplySearch(rawQuery) {
     if (matches) visibleCount += 1;
   });
 
-  page.querySelectorAll(".ne-settings-nav__link").forEach((link) => {
-    const section = document.getElementById(link.dataset.target);
-    const hide =
-      !!query &&
-      (!section ||
-        section.hidden ||
-        section.classList.contains("ne-settings-search-hidden"));
-    link.classList.toggle("ne-settings-search-hidden", hide);
-  });
+  neSettingsSyncNavVisibility();
 
   page.classList.toggle(
     "ne-settings-search-no-results",
@@ -319,12 +433,82 @@ export function neSettingsApplySearch(rawQuery) {
   }
 }
 
+// Hides sidebar links, jump-menu options and group headings for sections
+// that are hidden (no qBittorrent client) or filtered out by the search.
+export function neSettingsSyncNavVisibility() {
+  const page = document.querySelector(".ne-settings-page");
+  if (!page) return;
+  const isShown = (id) => {
+    const section = document.getElementById(id);
+    return (
+      !!section &&
+      !section.hidden &&
+      !section.classList.contains("ne-settings-search-hidden")
+    );
+  };
+  page.querySelectorAll(".ne-settings-nav__link").forEach((link) => {
+    link.classList.toggle("ne-settings-search-hidden", !isShown(link.dataset.target));
+  });
+  page.querySelectorAll("#ne-settings-jump option").forEach((option) => {
+    option.hidden = !isShown(option.value);
+    option.disabled = option.hidden;
+  });
+  NE_SETTINGS_NAV_GROUPS.forEach((group) => {
+    const anyShown = group.items.some((item) => isShown(item.id));
+    page
+      .querySelectorAll(`[data-group="${group.id}"].ne-settings-nav__group, .ne-settings-group-heading[data-group="${group.id}"]`)
+      .forEach((el) => el.classList.toggle("ne-settings-search-hidden", !anyShown));
+    page
+      .querySelectorAll(`#ne-settings-jump optgroup[label="${group.label}"]`)
+      .forEach((el) => {
+        el.hidden = !anyShown;
+      });
+  });
+}
+
+// The intro's "What's in the popup?" note: shows on hover or keyboard focus
+// (CSS), and a click or tap pins it open until Escape or a click elsewhere.
+export function neSettingsWireInfo() {
+  const wrap = document.querySelector(".ne-settings-info");
+  const btn = wrap?.querySelector(".ne-settings-info__btn");
+  if (!wrap || !btn) return;
+  const setOpen = (open) => {
+    wrap.classList.toggle("is-open", open);
+    btn.setAttribute("aria-expanded", String(open));
+  };
+  btn.addEventListener("click", () => {
+    const open = !wrap.classList.contains("is-open");
+    setOpen(open);
+    // Closing with a click hides it even while still hovered.
+    wrap.classList.toggle("is-dismissed", !open);
+  });
+  document.addEventListener("click", (event) => {
+    if (wrap.classList.contains("is-open") && !wrap.contains(event.target)) setOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (!wrap.classList.contains("is-open") && !wrap.contains(document.activeElement)) return;
+    setOpen(false);
+    wrap.classList.add("is-dismissed");
+  });
+  // Escape also hides the hover/focus copy until the pointer or focus leaves.
+  const undismiss = () => wrap.classList.remove("is-dismissed");
+  wrap.addEventListener("mouseleave", undismiss);
+  wrap.addEventListener("focusout", undismiss);
+}
+
 export function neSettingsWireSearch() {
   const input = document.getElementById("ne-settings-search");
   const clearBtn = document.getElementById("ne-settings-search-clear");
   if (!input) return;
 
-  const apply = () => neSettingsApplySearch(input.value);
+  // While searching, every sidebar group with a match stays open.
+  const apply = () => {
+    neSettingsApplySearch(input.value);
+    document
+      .querySelector(".ne-settings-page")
+      ?.classList.toggle("ne-settings-is-searching", !!input.value.trim());
+  };
   input.addEventListener("input", apply);
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -359,11 +543,69 @@ export function neSettingsWireNav() {
   let settleTimer = 0;
   let frame = 0;
 
-  const setActive = (id) => {
-    navLinks.forEach((link) => {
-      link.classList.toggle("is-active", link.dataset.target === id);
-    });
+  const nav = document.querySelector(".ne-settings-nav");
+  const jump = document.getElementById("ne-settings-jump");
+
+  // Groups fold open like an accordion: the one holding the section you're
+  // on opens and the others close, so the sidebar fits without scrolling.
+  // Headers can still open or close any group by hand.
+  const groups = [...document.querySelectorAll(".ne-settings-nav__group")];
+  const setGroupOpen = (group, open) => {
+    group.classList.toggle("is-open", open);
+    group.querySelector(".ne-settings-nav__heading")?.setAttribute("aria-expanded", String(open));
   };
+  groups.forEach((group) => {
+    group.querySelector(".ne-settings-nav__heading")?.addEventListener("click", () => {
+      setGroupOpen(group, !group.classList.contains("is-open"));
+    });
+  });
+  let activeGroup = null;
+
+  const setActive = (id) => {
+    const group = navLinks
+      .find((link) => link.dataset.target === id)
+      ?.closest(".ne-settings-nav__group");
+    if (group && group !== activeGroup) {
+      activeGroup = group;
+      groups.forEach((g) => {
+        g.classList.toggle("has-active", g === group);
+        setGroupOpen(g, g === group);
+      });
+    }
+    navLinks.forEach((link) => {
+      const active = link.dataset.target === id;
+      link.classList.toggle("is-active", active);
+      if (active) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+      // Keeps the active link in view inside the sidebar's own scroll area,
+      // without moving the page.
+      if (active && nav && nav.scrollHeight > nav.clientHeight) {
+        const top =
+          link.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop;
+        if (top < nav.scrollTop + 8) nav.scrollTop = Math.max(0, top - 40);
+        else if (top + link.offsetHeight > nav.scrollTop + nav.clientHeight - 8) {
+          nav.scrollTop = top + link.offsetHeight - nav.clientHeight + 40;
+        }
+      }
+    });
+    if (jump && jump.value !== id) jump.value = id;
+  };
+
+  const goTo = (id) => {
+    const section = document.getElementById(id);
+    if (!section) return;
+    clickedTarget = id;
+    autoScrolling = true;
+    setActive(clickedTarget);
+    // If the page doesn't need to move, no scroll events arrive at all.
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      autoScrolling = false;
+    }, NE_SETTINGS_NAV_SCROLL_SETTLE_MS * 3);
+    section.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  jump?.addEventListener("change", () => goTo(jump.value));
 
   const visibleSections = () =>
     NE_SETTINGS_NAV_SECTIONS.map((item) => document.getElementById(item.id)).filter(
@@ -405,17 +647,7 @@ export function neSettingsWireNav() {
   navLinks.forEach((link) => {
     link.addEventListener("click", (event) => {
       event.preventDefault();
-      const section = document.getElementById(link.dataset.target);
-      if (!section) return;
-      clickedTarget = link.dataset.target;
-      autoScrolling = true;
-      setActive(clickedTarget);
-      // If the page doesn't need to move, no scroll events arrive at all.
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        autoScrolling = false;
-      }, NE_SETTINGS_NAV_SCROLL_SETTLE_MS * 3);
-      section.scrollIntoView({ behavior: "smooth", block: "start" });
+      goTo(link.dataset.target);
     });
   });
 
@@ -491,6 +723,9 @@ export async function neSettingsLoadValues() {
     showNavbarAccount: prefs.showNavbarAccount !== false,
     historyEnabled: !!prefs.historyEnabled,
     qbtPromptOnSend: prefs.qbtPromptOnSend !== false,
+    torrentClientPromptProfiles: prefs.torrentClientPromptProfiles !== false,
+    showClientStatus: !!prefs.showClientStatus,
+    keyboardShortcutsEnabled: prefs.keyboardShortcutsEnabled !== false,
     cloudSyncEnabled: !!prefs.cloudSyncEnabled,
     cloudSyncIncludeCredentials: !!prefs.cloudSyncIncludeCredentials,
     cloudSyncIncludeHistory: !!prefs.cloudSyncIncludeHistory,
@@ -545,11 +780,28 @@ export async function neSettingsLoadValues() {
 
   const qbtSection = document.getElementById("ne-settings-qbt");
   if (qbtSection) {
-    qbtSection.hidden = prefs.torrentClient !== "qbittorrent";
+    qbtSection.hidden = !hasQbtProfile(prefs);
   }
 
-  if (prefs.torrentClient === "qbittorrent") {
+  if (hasQbtProfile(prefs)) {
     neSettingsLoadQbtCategoryTagSettings(prefs);
+  }
+  for (const client of NE_LABEL_CLIENTS) {
+    const section = document.getElementById(`ne-settings-${client}`);
+    const has = hasLabelProfile(prefs, client);
+    if (section) section.hidden = !has;
+    if (has) neSettingsLoadLabelSection(prefs, client);
+  }
+  neSettingsDisplayClientProfiles(prefs);
+  neSettingsRenderShortcuts(prefs);
+  const statusRefresh = document.getElementById("ne-client-status-refresh");
+  if (statusRefresh) {
+    statusRefresh.value = String(normalizeClientStatusRefresh(prefs.clientStatusRefreshSeconds));
+  }
+
+  const monitorInterval = document.getElementById("ne-monitor-interval");
+  if (monitorInterval) {
+    monitorInterval.value = String(normalizeMonitorCheckMinutes(prefs.monitorCheckMinutes));
   }
 
   neSettingsDisplayHighlightKeywords(prefs.highlightKeywords || []);
@@ -557,6 +809,7 @@ export async function neSettingsLoadValues() {
 
   const searchInput = document.getElementById("ne-settings-search");
   if (searchInput?.value) neSettingsApplySearch(searchInput.value);
+  else neSettingsSyncNavVisibility();
 }
 
 export function neSettingsFormatTimeAgo(date) {
@@ -569,96 +822,111 @@ export function neSettingsFormatTimeAgo(date) {
   return `${hours} hour${hours !== 1 ? "s" : ""} ago`;
 }
 
-export function neSettingsDisplayMonitoredUsers(monitoredUsers) {
-  const listEl = document.getElementById("ne-monitored-users-list");
-  if (!listEl) return;
+function neSettingsMonitorMeta(entry, kind, st) {
+  const meta = [];
+  const scope = monitorScopeLabel(entry, kind);
+  if (scope) meta.push(`<span>${escapeHtml(scope)}</span>`);
+  const muted = mutedLabel(entry);
+  if (muted) meta.push(`<span class="ne-settings-monitor-item__muted"><i class="fa fa-bell-slash" aria-hidden="true"></i> ${escapeHtml(muted)}</span>`);
+  if (entry.autoSendProfile) meta.push('<span><i class="fa fa-cloud-upload" aria-hidden="true"></i> Sends automatically</span>');
+  if (st.pending.length) meta.push(`<span class="ne-settings-monitor-item__new">${st.pending.length} new</span>`);
+  if (st.hidden.count) meta.push(`<span>${st.hidden.count} held back by filters</span>`);
+  if (st.lastError) {
+    meta.push('<span class="ne-settings-monitor-item__error">Last check failed</span>');
+  }
+  meta.push(
+    `<span>${
+      st.lastChecked
+        ? `Checked ${neSettingsFormatTimeAgo(new Date(st.lastChecked))}`
+        : "Not checked yet"
+    }</span>`,
+  );
+  return meta.join("");
+}
 
+function neSettingsMonitorItem(entry, kind, st, { index, count }) {
+  const item = document.createElement("div");
+  item.className = "ne-settings-monitor-item";
+  item.innerHTML = `
+    <div class="ne-settings-monitor-item__info">
+      <a class="ne-settings-monitor-item__title" target="_blank" rel="noopener"></a>
+      <div class="ne-settings-monitor-item__meta">${neSettingsMonitorMeta(entry, kind, st)}</div>
+    </div>
+    <div class="ne-settings-monitor-item__actions">
+      <button type="button" class="ne-settings-icon-btn" data-move="-1" title="Move up" aria-label="Move up" ${index === 0 ? "disabled" : ""}><i class="fa fa-chevron-up" aria-hidden="true"></i></button>
+      <button type="button" class="ne-settings-icon-btn" data-move="1" title="Move down" aria-label="Move down" ${index === count - 1 ? "disabled" : ""}><i class="fa fa-chevron-down" aria-hidden="true"></i></button>
+      <button type="button" class="ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small" data-edit>Edit</button>
+      <button type="button" class="ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small" data-remove>Unmonitor</button>
+    </div>
+  `;
+  const link = item.querySelector(".ne-settings-monitor-item__title");
+  link.href = getMonitorPageUrl(entry, kind);
+  link.textContent = monitorDisplayName(entry, kind);
+  item.classList.toggle("is-muted", isMonitorMuted(entry));
+  item.querySelectorAll("[data-move]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      await moveMonitor(kind, entry.id, Number(button.dataset.move));
+      await neSettingsLoadMonitoringLists();
+    });
+  });
+  item.querySelector("[data-edit]").addEventListener("click", () => {
+    openMonitorEditor(kind, entry.id, {
+      onSaved: async () => {
+        await neSettingsLoadMonitoringLists();
+        neSettingsNotifyMonitoringChanged();
+      },
+    });
+  });
+  item.querySelector("[data-remove]").addEventListener("click", async () => {
+    await removeMonitor(kind, entry.id);
+    await neSettingsLoadMonitoringLists();
+    neSettingsNotifyMonitoringChanged();
+  });
+  return item;
+}
+
+function neSettingsDisplayMonitorList(listId, entries, kind, state, emptyHtml) {
+  const listEl = document.getElementById(listId);
+  if (!listEl) return;
   listEl.innerHTML = "";
-  if (!monitoredUsers?.length) {
-    listEl.innerHTML =
-      '<p class="ne-settings-monitor-empty">You are not monitoring any users yet. Visit a user page and click the Monitor button to start tracking.</p>';
+  if (!entries.length) {
+    listEl.innerHTML = emptyHtml;
     return;
   }
-
-  monitoredUsers.forEach((user) => {
-    const hasNewTorrents = user.torrentCount > (user.lastDismissedCount || 0);
-    const newTorrentsCount = hasNewTorrents
-      ? user.torrentCount - (user.lastDismissedCount || 0)
-      : 0;
-    const lastChecked = user.lastChecked ? new Date(user.lastChecked) : new Date();
-
-    const item = document.createElement("div");
-    item.className = "ne-settings-monitor-item";
-    item.innerHTML = `
-      <div class="ne-settings-monitor-item__info">
-        <a class="ne-settings-monitor-item__title" href="${user.url}" target="_blank" rel="noopener"></a>
-        <div class="ne-settings-monitor-item__meta">
-          <span>${user.torrentCount} torrents</span>
-          ${hasNewTorrents ? `<span class="ne-settings-monitor-item__new">${newTorrentsCount} new</span>` : ""}
-          <span>Checked ${neSettingsFormatTimeAgo(lastChecked)}</span>
-        </div>
-      </div>
-    `;
-    item.querySelector(".ne-settings-monitor-item__title").textContent =
-      user.username;
-
-    const unmonitorBtn = document.createElement("button");
-    unmonitorBtn.type = "button";
-    unmonitorBtn.className = "ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small";
-    unmonitorBtn.textContent = "Unmonitor";
-    unmonitorBtn.addEventListener("click", () =>
-      neSettingsUnmonitorUser(user.username),
+  entries.forEach((entry, index) => {
+    listEl.appendChild(
+      neSettingsMonitorItem(entry, kind, stateOf(state, entry.id), {
+        index,
+        count: entries.length,
+      }),
     );
-    item.appendChild(unmonitorBtn);
-    listEl.appendChild(item);
   });
 }
 
-export function neSettingsDisplayMonitoredKeywords(monitoredKeywords) {
-  const listEl = document.getElementById("ne-monitored-keywords-list");
-  if (!listEl) return;
+export function neSettingsDisplayMonitoredUsers(monitoredUsers, state = {}) {
+  neSettingsDisplayMonitorList(
+    "ne-monitored-users-list",
+    monitoredUsers || [],
+    "user",
+    state,
+    '<p class="ne-settings-monitor-empty">You are not monitoring any users yet. Add one above, or visit a user page and click the Monitor button.</p>',
+  );
+}
 
-  listEl.innerHTML = "";
-  if (!monitoredKeywords?.length) {
-    listEl.innerHTML =
-      '<p class="ne-settings-monitor-empty">You are not monitoring any keywords yet. Add one above or use the Keyword Monitor button on the torrent list.</p>';
-    return;
-  }
-
-  monitoredKeywords.forEach((keywordObj) => {
-    const lastChecked = keywordObj.lastCheckedAt
-      ? new Date(keywordObj.lastCheckedAt)
-      : new Date();
-
-    const item = document.createElement("div");
-    item.className = "ne-settings-monitor-item";
-    item.innerHTML = `
-      <div class="ne-settings-monitor-item__info">
-        <a class="ne-settings-monitor-item__title" href="${getKeywordSearchUrl(keywordObj.keyword)}" target="_blank" rel="noopener"></a>
-        <div class="ne-settings-monitor-item__meta">
-          <span>Checked ${neSettingsFormatTimeAgo(lastChecked)}</span>
-        </div>
-      </div>
-    `;
-    item.querySelector(".ne-settings-monitor-item__title").textContent =
-      keywordObj.keyword;
-
-    const unmonitorBtn = document.createElement("button");
-    unmonitorBtn.type = "button";
-    unmonitorBtn.className = "ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small";
-    unmonitorBtn.textContent = "Unmonitor";
-    unmonitorBtn.addEventListener("click", () =>
-      neSettingsRemoveMonitoredKeyword(keywordObj.keyword),
-    );
-    item.appendChild(unmonitorBtn);
-    listEl.appendChild(item);
-  });
+export function neSettingsDisplayMonitoredKeywords(monitoredKeywords, state = {}) {
+  neSettingsDisplayMonitorList(
+    "ne-monitored-keywords-list",
+    monitoredKeywords || [],
+    "keyword",
+    state,
+    '<p class="ne-settings-monitor-empty">You are not monitoring any keywords yet. Add one above or use the Keyword Monitor button on the torrent list.</p>',
+  );
 }
 
 export async function neSettingsLoadMonitoringLists() {
-  const prefs = await loadStoredPreferences();
-  neSettingsDisplayMonitoredUsers(prefs.monitoredUsers || []);
-  neSettingsDisplayMonitoredKeywords(prefs.monitoredKeywords || []);
+  const data = await loadMonitorData();
+  neSettingsDisplayMonitoredUsers(data.users, data.state);
+  neSettingsDisplayMonitoredKeywords(data.keywords, data.state);
 }
 
 export function neSettingsNotifyMonitoringChanged() {
@@ -668,66 +936,64 @@ export function neSettingsNotifyMonitoringChanged() {
   sendMessageToNyaaTabs({ type: "refreshMonitoring" });
 }
 
-export function neSettingsUnmonitorUser(username) {
-  getPreferences({ monitoredUsers: [] }, (items) => {
-    const monitoredUsers = items.monitoredUsers.filter(
-      (user) => user.username !== username,
-    );
-    savePreferences({ monitoredUsers }, () => {
-      neSettingsDisplayMonitoredUsers(monitoredUsers);
-      neSettingsNotifyMonitoringChanged();
-    });
-  });
-}
-
 export function neSettingsUnmonitorAllUsers() {
   savePreferences({ monitoredUsers: [] }, () => {
-    neSettingsDisplayMonitoredUsers([]);
+    neSettingsLoadMonitoringLists();
     neSettingsNotifyMonitoringChanged();
   });
 }
 
-export function neSettingsAddMonitoredKeyword() {
-  const input = document.getElementById("ne-monitor-keyword-input");
-  const keyword = input?.value.trim();
-  if (!keyword) return;
-
-  getPreferences({ monitoredKeywords: [] }, (items) => {
-    const monitoredKeywords = items.monitoredKeywords || [];
-    if (monitoredKeywords.some((k) => k.keyword === keyword)) {
-      input.value = "";
-      return;
-    }
-    monitoredKeywords.push({
-      keyword,
-      url: getKeywordSearchUrl(keyword),
-      lastTorrentId: 0,
-      lastDismissedTorrentId: 0,
-    });
-    savePreferences({ monitoredKeywords }, () => {
-      neSettingsDisplayMonitoredKeywords(monitoredKeywords);
-      input.value = "";
-      neSettingsNotifyMonitoringChanged();
-    });
-  });
+export async function neSettingsAddMonitoredUser() {
+  const input = document.getElementById("ne-monitor-user-input");
+  const site = document.getElementById("ne-monitor-user-site")?.value;
+  const username = input?.value.trim().replace(/^.*\/user\//, "").replace(/[/?#].*$/, "");
+  if (!username) return;
+  if (!/^[\w.-]{1,64}$/.test(username)) {
+    neSettingsShowFadingStatus(
+      document.getElementById("ne-monitor-user-status"),
+      "That doesn't look like a Nyaa username.",
+    );
+    return;
+  }
+  const added = await addUserMonitor(username, site);
+  input.value = "";
+  if (!added) {
+    neSettingsShowFadingStatus(
+      document.getElementById("ne-monitor-user-status"),
+      "Already monitored.",
+    );
+    return;
+  }
+  await neSettingsLoadMonitoringLists();
+  neSettingsNotifyMonitoringChanged();
 }
 
-export function neSettingsRemoveMonitoredKeyword(keywordToRemove) {
-  getPreferences({ monitoredKeywords: [] }, (items) => {
-    const monitoredKeywords = items.monitoredKeywords.filter(
-      (k) => k.keyword !== keywordToRemove,
+export async function neSettingsAddMonitoredKeyword() {
+  const input = document.getElementById("ne-monitor-keyword-input");
+  const keyword = input?.value.trim();
+  const scope = readKeywordScopeFields(document, "ne-mk");
+  if (!keyword && !scope.uploader) return;
+
+  const added = await addKeywordMonitor(
+    { keyword, ...scope },
+    { applyFilters: scope.applyFilters },
+  );
+  input.value = "";
+  if (!added) {
+    neSettingsShowFadingStatus(
+      document.getElementById("ne-monitor-keyword-status"),
+      "That search is already monitored.",
     );
-    savePreferences({ monitoredKeywords }, () => {
-      neSettingsDisplayMonitoredKeywords(monitoredKeywords);
-      checkMonitoredUsers();
-    });
-  });
+    return;
+  }
+  await neSettingsLoadMonitoringLists();
+  neSettingsNotifyMonitoringChanged();
 }
 
 export function neSettingsRemoveAllMonitoredKeywords() {
   savePreferences({ monitoredKeywords: [] }, () => {
-    neSettingsDisplayMonitoredKeywords([]);
-    checkMonitoredUsers();
+    neSettingsLoadMonitoringLists();
+    neSettingsNotifyMonitoringChanged();
   });
 }
 
@@ -737,6 +1003,7 @@ export function neSettingsWireMonitoringSection() {
       const panelId = tab.dataset.monitorTab;
       document.querySelectorAll(".ne-settings-monitor-tab").forEach((t) => {
         t.classList.toggle("is-active", t === tab);
+        t.setAttribute("aria-selected", String(t === tab));
       });
       document.getElementById("ne-monitor-users-panel").hidden =
         panelId !== "users";
@@ -745,6 +1012,7 @@ export function neSettingsWireMonitoringSection() {
     });
   });
 
+  wireKeywordScopeFields(document, "ne-mk");
   document
     .getElementById("ne-unmonitor-all-users")
     ?.addEventListener("click", neSettingsUnmonitorAllUsers);
@@ -759,6 +1027,31 @@ export function neSettingsWireMonitoringSection() {
     ?.addEventListener("keypress", (e) => {
       if (e.key === "Enter") neSettingsAddMonitoredKeyword();
     });
+  document
+    .getElementById("ne-add-monitor-user")
+    ?.addEventListener("click", neSettingsAddMonitoredUser);
+  document
+    .getElementById("ne-monitor-user-input")
+    ?.addEventListener("keypress", (e) => {
+      if (e.key === "Enter") neSettingsAddMonitoredUser();
+    });
+  const interval = document.getElementById("ne-monitor-interval");
+  interval?.addEventListener("change", async () => {
+    const value = normalizeMonitorCheckMinutes(interval.value);
+    await neSettingsSave("monitorCheckMinutes", value);
+  });
+  document.getElementById("ne-monitor-check-now")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const status = document.getElementById("ne-monitor-check-status");
+    button.disabled = true;
+    status.textContent = "Checking…";
+    try {
+      await runMonitorChecks({ force: true });
+      neSettingsShowFadingStatus(status, "✓ Checked.");
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 
 export function neSettingsDisplayHighlightKeywords(highlightKeywords) {
@@ -821,6 +1114,12 @@ export async function neSettingsAddHighlightKeyword() {
   const keyword = input?.value.trim();
   if (!keyword) return;
 
+  const regexError = regexKeywordError(keyword);
+  if (regexError) {
+    window.alert(`That regular expression isn't valid: ${regexError}`);
+    return;
+  }
+
   const color =
     normalizeHighlightColor(colorInput?.value) || NE_DEFAULT_HIGHLIGHT_COLOR;
   const prefs = await loadStoredPreferences();
@@ -874,7 +1173,46 @@ export async function neSettingsRemoveAllHighlightKeywords() {
   neSettingsDisplayHighlightKeywords([]);
 }
 
+// Checks the keyword being typed (and the saved ones) against a sample title.
+async function neSettingsUpdateHighlightTester() {
+  const input = document.getElementById("ne-hl-keyword-input");
+  const hint = document.getElementById("ne-hl-keyword-hint");
+  const title = document.getElementById("ne-hl-test-title")?.value.trim() || "";
+  const result = document.getElementById("ne-hl-test-result");
+  const typed = input?.value.trim() || "";
+  const error = typed ? regexKeywordError(typed) : "";
+  if (hint) {
+    hint.textContent = error ? `Invalid regular expression: ${error}` : "";
+    hint.classList.toggle("is-error", !!error);
+  }
+  if (!result) return;
+  if (!title) {
+    result.textContent = "";
+    result.classList.remove("is-error", "is-ok");
+    return;
+  }
+  const prefs = await loadStoredPreferences();
+  const parts = [];
+  if (typed && !error) {
+    parts.push(
+      keywordMatchesTitle(typed, title)
+        ? `“${typed}” matches this title.`
+        : `“${typed}” doesn't match this title.`,
+    );
+  }
+  const rule = findMatchingHighlightRule(title, getHighlightRules(prefs));
+  parts.push(rule ? `Saved keywords: highlighted by “${rule.keyword}”.` : "Saved keywords: no highlight.");
+  result.textContent = parts.join(" ");
+  result.classList.toggle("is-ok", !!rule || (typed && !error && keywordMatchesTitle(typed, title)));
+}
+
 export function neSettingsWireHighlightsSection() {
+  document
+    .getElementById("ne-hl-keyword-input")
+    ?.addEventListener("input", neSettingsUpdateHighlightTester);
+  document
+    .getElementById("ne-hl-test-title")
+    ?.addEventListener("input", neSettingsUpdateHighlightTester);
   document
     .getElementById("ne-add-hl-keyword")
     ?.addEventListener("click", neSettingsAddHighlightKeyword);
@@ -888,16 +1226,82 @@ export function neSettingsWireHighlightsSection() {
     ?.addEventListener("click", neSettingsRemoveAllHighlightKeywords);
 }
 
-export function neSettingsLoadQbtCategoryTagSettings(items) {
-  const categories = items.qbtCategories || [];
-  const tags = items.qbtTags || [];
-  const defaultCategory = items.qbtDefaultCategory || "";
-  const defaultTags = items.qbtDefaultTags || [];
+// ── qBittorrent categories and tags, per qBittorrent profile ────────────────
 
-  neSettingsSetToggleState("qbtPromptOnSend", items.qbtPromptOnSend !== false);
-  neSettingsDisplayQbtCategories(categories, defaultCategory);
-  neSettingsDisplayQbtTags(tags);
-  neSettingsDisplayDefaultTags(tags, defaultTags);
+let neQbtProfileId = "";
+
+function neSettingsQbtProfiles(prefs) {
+  return getTorrentProfiles(prefs).filter((profile) => profile.client === "qbittorrent");
+}
+
+function neSettingsFillProfileSelect(select, profiles, selectedId) {
+  if (!select) return;
+  select.innerHTML = "";
+  profiles.forEach((profile) => {
+    const option = document.createElement("option");
+    option.value = profile.id;
+    option.textContent = profile.name;
+    option.selected = profile.id === selectedId;
+    select.appendChild(option);
+  });
+}
+
+export function neSettingsLoadQbtCategoryTagSettings(prefs) {
+  const profiles = neSettingsQbtProfiles(prefs);
+  const current = profiles.find((p) => p.id === neQbtProfileId) || profiles[0];
+  neQbtProfileId = current?.id || "";
+
+  neSettingsRenderClientTabs("ne-qbt-client-tabs", profiles, neQbtProfileId, async (id) => {
+    neQbtProfileId = id;
+    neSettingsSetQbtSyncStatus(null, "");
+    neSettingsLoadQbtCategoryTagSettings(await loadStoredPreferences());
+  });
+  const copyRow = document.getElementById("ne-qbt-copy-row");
+  if (copyRow) copyRow.hidden = profiles.length < 2;
+  neSettingsFillProfileSelect(
+    document.getElementById("ne-qbt-copy-from"),
+    profiles.filter((p) => p.id !== neQbtProfileId),
+    "",
+  );
+  const syncLabel = document.getElementById("ne-qbt-sync-label");
+  if (syncLabel) {
+    syncLabel.textContent = current ? `Sync from ${current.name}` : "Sync from qBittorrent";
+  }
+
+  neSettingsLoadClientOptions("ne-qbt", current);
+  neSettingsSetToggleState("qbtPromptOnSend", prefs.qbtPromptOnSend !== false);
+  const lists = getQbtLists(prefs, neQbtProfileId);
+  neSettingsDisplayQbtCategories(lists.categories, lists.defaultCategory);
+  neSettingsDisplayQbtTags(lists.tags);
+  neSettingsDisplayDefaultTags(lists.tags, lists.defaultTags);
+}
+
+// Applies `update(lists)` to the selected profile's lists and saves them.
+async function neSettingsUpdateQbtLists(update) {
+  if (!neQbtProfileId) return null;
+  const prefs = await loadStoredPreferences();
+  const lists = update(getQbtLists(prefs, neQbtProfileId));
+  await savePreferences({ qbtProfileLists: withQbtLists(prefs, neQbtProfileId, lists) });
+  neSettingsLoadQbtCategoryTagSettings({
+    ...prefs,
+    qbtProfileLists: withQbtLists(prefs, neQbtProfileId, lists),
+  });
+  return lists;
+}
+
+function neSettingsQbtListItem(text, onRemove) {
+  const item = document.createElement("div");
+  item.className = "ne-settings-qbt-item";
+  const label = document.createElement("span");
+  label.textContent = text;
+  const rmBtn = document.createElement("button");
+  rmBtn.type = "button";
+  rmBtn.className = "ne-settings-qbt-remove";
+  rmBtn.textContent = "Remove";
+  rmBtn.setAttribute("aria-label", `Remove ${text}`);
+  rmBtn.addEventListener("click", onRemove);
+  item.append(label, rmBtn);
+  return item;
 }
 
 export function neSettingsDisplayQbtCategories(categories, selectedDefault) {
@@ -910,16 +1314,7 @@ export function neSettingsDisplayQbtCategories(categories, selectedDefault) {
     listEl.innerHTML = '<span class="ne-settings-empty">No categories defined.</span>';
   } else {
     categories.forEach((cat) => {
-      const item = document.createElement("div");
-      item.className = "ne-settings-qbt-item";
-      item.innerHTML = `<span>${cat}</span>`;
-      const rmBtn = document.createElement("button");
-      rmBtn.type = "button";
-      rmBtn.className = "ne-settings-qbt-remove";
-      rmBtn.textContent = "Remove";
-      rmBtn.addEventListener("click", () => neSettingsRemoveQbtCategory(cat));
-      item.appendChild(rmBtn);
-      listEl.appendChild(item);
+      listEl.appendChild(neSettingsQbtListItem(cat, () => neSettingsRemoveQbtCategory(cat)));
     });
   }
 
@@ -943,40 +1338,14 @@ export function neSettingsDisplayQbtTags(tags) {
     return;
   }
   tags.forEach((tag) => {
-    const item = document.createElement("div");
-    item.className = "ne-settings-qbt-item";
-    item.innerHTML = `<span>${tag}</span>`;
-    const rmBtn = document.createElement("button");
-    rmBtn.type = "button";
-    rmBtn.className = "ne-settings-qbt-remove";
-    rmBtn.textContent = "Remove";
-    rmBtn.addEventListener("click", () => neSettingsRemoveQbtTag(tag));
-    item.appendChild(rmBtn);
-    listEl.appendChild(item);
+    listEl.appendChild(neSettingsQbtListItem(tag, () => neSettingsRemoveQbtTag(tag)));
   });
 }
 
 export function neSettingsDisplayDefaultTags(tags, defaultTags) {
-  const container = document.getElementById("ne-qbt-default-tags");
-  if (!container) return;
-
-  container.innerHTML = "";
-  if (!tags.length) {
-    container.innerHTML =
-      '<span class="ne-settings-empty">No tags defined yet.</span>';
-    return;
-  }
-  tags.forEach((tag) => {
-    const label = document.createElement("label");
-    label.className = "ne-settings-qbt-tag-label";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.value = tag;
-    if (defaultTags.includes(tag)) cb.checked = true;
-    cb.addEventListener("change", () => neSettingsSaveQbtDefaults());
-    label.appendChild(cb);
-    label.appendChild(document.createTextNode(tag));
-    container.appendChild(label);
+  renderChipList(document.getElementById("ne-qbt-default-tags"), tags, defaultTags, {
+    emptyText: "No tags yet. Add some below, or sync them from qBittorrent.",
+    onChange: () => neSettingsSaveQbtDefaults(),
   });
 }
 
@@ -986,100 +1355,51 @@ export function neSettingsSaveQbtDefaults() {
   document
     .querySelectorAll("#ne-qbt-default-tags input[type='checkbox']:checked")
     .forEach((cb) => defaultTags.push(cb.value));
-
-  const promptToggle = document.querySelector(
-    '.ne-settings-page [data-setting="qbtPromptOnSend"]',
-  );
-
-  savePreferences({
-    qbtDefaultCategory: defaultCatSelect ? defaultCatSelect.value : "",
-    qbtDefaultTags: defaultTags,
-    qbtPromptOnSend: promptToggle
-      ? promptToggle.getAttribute("aria-checked") === "true"
-      : true,
-  });
+  return neSettingsUpdateQbtLists((lists) => ({
+    ...lists,
+    defaultCategory: defaultCatSelect ? defaultCatSelect.value : "",
+    defaultTags,
+  }));
 }
 
-export function neSettingsAddQbtCategory() {
+export async function neSettingsAddQbtCategory() {
   const input = document.getElementById("ne-qbt-new-category");
   const name = input?.value.trim();
   if (!name) return;
-  getPreferences({ qbtCategories: [] }, (items) => {
-    const list = items.qbtCategories || [];
-    if (list.includes(name)) {
-      input.value = "";
-      return;
-    }
-    list.push(name);
-    savePreferences({ qbtCategories: list }, () => {
-      input.value = "";
-      getPreferences({ qbtDefaultCategory: "" }, (items2) =>
-        neSettingsDisplayQbtCategories(list, items2.qbtDefaultCategory),
-      );
-    });
-  });
+  input.value = "";
+  await neSettingsUpdateQbtLists((lists) =>
+    lists.categories.includes(name)
+      ? lists
+      : { ...lists, categories: [...lists.categories, name] },
+  );
 }
 
 export function neSettingsRemoveQbtCategory(cat) {
-  getPreferences(
-    { qbtCategories: [], qbtDefaultCategory: "", qbtLastCategory: null },
-    (items) => {
-      const list = (items.qbtCategories || []).filter((c) => c !== cat);
-      const defaultCat =
-        items.qbtDefaultCategory === cat ? "" : items.qbtDefaultCategory;
-      let lastCat = items.qbtLastCategory;
-      if (lastCat !== null && lastCat === cat) lastCat = "";
-      savePreferences(
-        {
-          qbtCategories: list,
-          qbtDefaultCategory: defaultCat,
-          qbtLastCategory: lastCat,
-        },
-        () => neSettingsDisplayQbtCategories(list, defaultCat),
-      );
-    },
-  );
+  return neSettingsUpdateQbtLists((lists) => ({
+    ...lists,
+    categories: lists.categories.filter((c) => c !== cat),
+    defaultCategory: lists.defaultCategory === cat ? "" : lists.defaultCategory,
+    lastCategory: lists.lastCategory === cat ? "" : lists.lastCategory,
+  }));
 }
 
-export function neSettingsAddQbtTag() {
+export async function neSettingsAddQbtTag() {
   const input = document.getElementById("ne-qbt-new-tag");
   const name = input?.value.trim();
   if (!name) return;
-  getPreferences({ qbtTags: [], qbtDefaultTags: [] }, (items) => {
-    const list = items.qbtTags || [];
-    if (list.includes(name)) {
-      input.value = "";
-      return;
-    }
-    list.push(name);
-    const defaultTags = items.qbtDefaultTags || [];
-    savePreferences({ qbtTags: list }, () => {
-      input.value = "";
-      neSettingsDisplayQbtTags(list);
-      neSettingsDisplayDefaultTags(list, defaultTags);
-    });
-  });
+  input.value = "";
+  await neSettingsUpdateQbtLists((lists) =>
+    lists.tags.includes(name) ? lists : { ...lists, tags: [...lists.tags, name] },
+  );
 }
 
 export function neSettingsRemoveQbtTag(tag) {
-  getPreferences(
-    { qbtTags: [], qbtDefaultTags: [], qbtLastTags: null },
-    (items) => {
-      const list = (items.qbtTags || []).filter((t) => t !== tag);
-      const defaultTags = (items.qbtDefaultTags || []).filter((t) => t !== tag);
-      let lastTags = items.qbtLastTags;
-      if (lastTags !== null && Array.isArray(lastTags)) {
-        lastTags = lastTags.filter((t) => t !== tag);
-      }
-      savePreferences(
-        { qbtTags: list, qbtDefaultTags: defaultTags, qbtLastTags: lastTags },
-        () => {
-          neSettingsDisplayQbtTags(list);
-          neSettingsDisplayDefaultTags(list, defaultTags);
-        },
-      );
-    },
-  );
+  return neSettingsUpdateQbtLists((lists) => ({
+    ...lists,
+    tags: lists.tags.filter((t) => t !== tag),
+    defaultTags: lists.defaultTags.filter((t) => t !== tag),
+    lastTags: Array.isArray(lists.lastTags) ? lists.lastTags.filter((t) => t !== tag) : lists.lastTags,
+  }));
 }
 
 export function neSettingsSetQbtSyncStatus(color, text) {
@@ -1089,108 +1409,494 @@ export function neSettingsSetQbtSyncStatus(color, text) {
   statusEl.style.color = color || (text?.startsWith("✓") ? "#4caf50" : "#888");
 }
 
+function neSettingsClientErrorText(result) {
+  switch (result?.error) {
+    case "auth_failed":
+      return "Authentication failed — check the credentials in the extension popup";
+    case "auth_required":
+      return "The client requires authentication";
+    case "permission_denied":
+      return "No access yet — press Test Connection for it in the extension popup";
+    case "wrong_client": {
+      const detected = TORRENT_CLIENT_LABELS[result.detectedClient] || "another client";
+      return `This address is ${detected}`;
+    }
+    default:
+      return result?.message ? result.message : "Couldn't connect";
+  }
+}
+
+// Reads the selected qBittorrent profile's categories and tags and merges
+// them into its lists.
 export async function neSettingsSyncQbtCategoriesAndTags() {
   const syncBtn = document.getElementById("ne-qbt-sync-btn");
   const syncIcon = document.getElementById("ne-qbt-sync-icon");
   const prefs = await loadStoredPreferences();
-
-  if (prefs.torrentClient !== "qbittorrent") {
-    neSettingsSetQbtSyncStatus(null, "⚠ qBittorrent is not the selected client.");
+  const profile = neSettingsQbtProfiles(prefs).find((p) => p.id === neQbtProfileId);
+  if (!profile) {
+    neSettingsSetQbtSyncStatus(null, "⚠ Add a qBittorrent client in the extension popup first.");
     return;
   }
-
-  const url = prefs.torrentClientUrl?.trim();
-  if (!url) {
-    neSettingsSetQbtSyncStatus(null, "⚠ Configure your torrent client in the extension popup first.");
-    return;
-  }
-
-  const username = prefs.qbtUsername || "";
-  const password = prefs.qbtPassword || "";
 
   syncBtn.disabled = true;
   if (syncIcon) syncIcon.classList.add("is-spinning");
   neSettingsSetQbtSyncStatus(null, "Syncing...");
-
   try {
     const result = await chrome.runtime.sendMessage({
       type: "qbtFetchCategoriesAndTags",
-      url,
-      username,
-      password,
+      url: profile.url,
+      username: profile.username,
+      password: getTorrentProfilePassword(prefs, profile.id),
     });
-
     if (!result?.ok) {
-      let msg = "✗ Sync failed";
-      switch (result?.error) {
-        case "auth_failed":
-          msg = "✗ Authentication failed — check credentials in extension popup";
-          break;
-        case "auth_required":
-          msg = "✗ Server requires authentication";
-          break;
-        case "permission_denied":
-          msg = "✗ Missing permission — use Test Connection in extension popup";
-          break;
-        case "wrong_client":
-          msg = "✗ This URL is not a qBittorrent server";
-          break;
-        default:
-          msg = result?.message ? `✗ ${result.message}` : msg;
-      }
-      neSettingsSetQbtSyncStatus("#e53935", msg);
+      neSettingsSetQbtSyncStatus("#e53935", `✗ ${neSettingsClientErrorText(result)}`);
       return;
     }
-
-    const remoteCats = result.categories || [];
-    const remoteTags = result.tags || [];
-
-    getPreferences(
-      {
-        qbtCategories: [],
-        qbtTags: [],
-        qbtDefaultCategory: "",
-        qbtDefaultTags: [],
-      },
-      (items) => {
-        const mergedCats = new Set([...(items.qbtCategories || []), ...remoteCats]);
-        const mergedTags = new Set([...(items.qbtTags || []), ...remoteTags]);
-        const catList = [...mergedCats].sort((a, b) =>
-          a.localeCompare(b, undefined, { sensitivity: "base" }),
-        );
-        const tagList = [...mergedTags].sort((a, b) =>
-          a.localeCompare(b, undefined, { sensitivity: "base" }),
-        );
-        const defaultCategory =
-          items.qbtDefaultCategory && mergedCats.has(items.qbtDefaultCategory)
-            ? items.qbtDefaultCategory
-            : "";
-        const defaultTags = (items.qbtDefaultTags || []).filter((t) =>
-          mergedTags.has(t),
-        );
-
-        savePreferences(
-          {
-            qbtCategories: catList,
-            qbtTags: tagList,
-            qbtDefaultCategory: defaultCategory,
-            qbtDefaultTags: defaultTags,
-          },
-          () => {
-            neSettingsDisplayQbtCategories(catList, defaultCategory);
-            neSettingsDisplayQbtTags(tagList);
-            neSettingsDisplayDefaultTags(tagList, defaultTags);
-            neSettingsSetQbtSyncStatus("#4caf50", "✓ Synced successfully.");
-          },
-        );
-      },
-    );
+    const sortText = (list) =>
+      [...new Set(list)].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    await neSettingsUpdateQbtLists((lists) => {
+      const categories = sortText([...lists.categories, ...(result.categories || [])]);
+      const tags = sortText([...lists.tags, ...(result.tags || [])]);
+      return {
+        ...lists,
+        categories,
+        tags,
+        defaultCategory: categories.includes(lists.defaultCategory) ? lists.defaultCategory : "",
+        defaultTags: lists.defaultTags.filter((t) => tags.includes(t)),
+      };
+    });
+    neSettingsSetQbtSyncStatus("#4caf50", `✓ Synced from ${profile.name}.`);
   } catch (err) {
     neSettingsSetQbtSyncStatus("#e53935", `✗ Sync error: ${err.message}`);
   } finally {
     syncBtn.disabled = false;
     if (syncIcon) syncIcon.classList.remove("is-spinning");
   }
+}
+
+async function neSettingsCopyQbtLists() {
+  const fromId = document.getElementById("ne-qbt-copy-from")?.value;
+  if (!fromId || !neQbtProfileId) return;
+  const prefs = await loadStoredPreferences();
+  const from = getQbtLists(prefs, fromId);
+  const fromName = neSettingsQbtProfiles(prefs).find((p) => p.id === fromId)?.name || "";
+  await neSettingsUpdateQbtLists((lists) => ({
+    ...lists,
+    categories: [...from.categories],
+    tags: [...from.tags],
+    defaultCategory: from.defaultCategory,
+    defaultTags: [...from.defaultTags],
+  }));
+  neSettingsSetQbtSyncStatus("#4caf50", `✓ Copied the lists from ${fromName}.`);
+}
+
+// One button per client of a type, to pick whose lists the section shows.
+// Shown with a single client too, so it's clear whose lists they are.
+function neSettingsRenderClientTabs(containerId, profiles, selectedId, onSelect) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const refocus = container.dataset.refocus === "1";
+  delete container.dataset.refocus;
+  container.innerHTML = "";
+  profiles.forEach((profile) => {
+    const selected = profile.id === selectedId;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ne-settings-client-tab";
+    btn.setAttribute("aria-pressed", String(selected));
+    btn.title = profile.url;
+    const icon = document.createElement("i");
+    icon.className = `fa ${selected ? "fa-check-circle" : "fa-circle-thin"}`;
+    icon.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "ne-settings-client-tab__name";
+    name.textContent = profile.name;
+    btn.append(icon, name);
+    if (profile.isDefault) {
+      const badge = document.createElement("span");
+      badge.className = "ne-settings-client-tab__badge";
+      badge.textContent = "Default";
+      btn.appendChild(badge);
+    }
+    btn.addEventListener("click", () => {
+      if (selected) return;
+      container.dataset.refocus = "1";
+      onSelect(profile.id);
+    });
+    container.appendChild(btn);
+    if (selected && refocus) btn.focus();
+  });
+}
+
+// ── Send options, per profile ───────────────────────────────────────────────
+// Set here rather than in the popup or the Add client dialog, which only hold
+// the connection.
+
+const NE_CLIENT_OPTIONS = [
+  {
+    key: "isDefault",
+    label: "Send here by default",
+    hint: "Used when Send doesn't ask which client, and ticked first when it does.",
+  },
+  { key: "addPaused", label: "Add paused", hint: "Torrents are added stopped, for you to start in the client." },
+  {
+    key: "sendTorrentFile",
+    label: "Send the .torrent file",
+    hint: "Instead of the magnet link, so the client doesn't have to look up the torrent first.",
+  },
+  {
+    key: "sequential",
+    label: "Download in sequential order",
+    hint: "Handy for watching while it downloads.",
+    only: "qbittorrent",
+  },
+  {
+    key: "firstLastPiece",
+    label: "Download first and last pieces first",
+    hint: "Lets video players read the file sooner.",
+    only: "qbittorrent",
+  },
+  {
+    key: "useNyaaName",
+    label: "Name torrents with their Nyaa title",
+    hint: "Renames the torrent in qBittorrent to the title shown on Nyaa.",
+    only: "qbittorrent",
+  },
+];
+
+function neSettingsClientOptionsHtml(px, client) {
+  const rows = NE_CLIENT_OPTIONS.filter((option) => !option.only || option.only === client)
+    .map(
+      (option) => `
+              <div class="ne-settings-row">
+                <div class="ne-settings-row__info">
+                  <span class="ne-settings-row__label">${option.label}</span>
+                  <span class="ne-settings-row__hint">${option.hint}</span>
+                </div>
+                <button type="button" class="ne-settings-toggle is-off" data-client-opt="${option.key}" role="switch" aria-checked="false" aria-label="${escapeHtml(option.label)}">
+                  <span class="ne-settings-toggle__thumb"></span>
+                </button>
+              </div>`,
+    )
+    .join("");
+  return `
+          <div class="ne-settings-subsection ne-client-options" id="${px}-options">
+            <p class="ne-settings-subsection__title">Send options</p>
+            <div class="ne-settings-rows">${rows}
+            </div>
+            <div class="ne-settings-field ne-client-options__path">
+              <label for="${px}-opt-save-path">Save path</label>
+              <input type="text" id="${px}-opt-save-path" placeholder="Empty uses the client's own default" autocomplete="off" spellcheck="false" />
+              <span class="ne-settings-status" id="${px}-opt-status" role="status"></span>
+            </div>
+          </div>`;
+}
+
+function neSettingsLoadClientOptions(px, profile) {
+  const box = document.getElementById(`${px}-options`);
+  if (!box) return;
+  box.hidden = !profile;
+  if (!profile) return;
+  if (box.dataset.profile !== profile.id) {
+    const status = document.getElementById(`${px}-opt-status`);
+    if (status) status.textContent = "";
+  }
+  box.dataset.profile = profile.id;
+  box.querySelectorAll("[data-client-opt]").forEach((toggle) => {
+    neSettingsSyncToggleVisual(toggle, profile[toggle.dataset.clientOpt] === true);
+  });
+  const path = document.getElementById(`${px}-opt-save-path`);
+  if (path && document.activeElement !== path) path.value = profile.savePath || "";
+}
+
+async function neSettingsUpdateClientProfile(profileId, patch) {
+  const prefs = await loadStoredPreferences();
+  const list = normalizeTorrentProfiles(prefs.torrentClientProfiles);
+  const index = list.findIndex((p) => p.id === profileId);
+  if (index === -1) return false;
+  list[index] = normalizeTorrentProfile({ ...list[index], ...patch }, index);
+  return neSettingsSave("torrentClientProfiles", list);
+}
+
+function neSettingsWireClientOptions(px) {
+  const box = document.getElementById(`${px}-options`);
+  if (!box) return;
+  box.addEventListener("click", async (event) => {
+    const toggle = event.target.closest("[data-client-opt]");
+    if (!toggle || toggle.disabled || !box.dataset.profile) return;
+    const next = toggle.getAttribute("aria-checked") !== "true";
+    toggle.disabled = true;
+    neSettingsSyncToggleVisual(toggle, next);
+    const saved = await neSettingsUpdateClientProfile(box.dataset.profile, {
+      [toggle.dataset.clientOpt]: next,
+    });
+    if (!saved) neSettingsSyncToggleVisual(toggle, !next);
+    toggle.disabled = false;
+  });
+  const path = document.getElementById(`${px}-opt-save-path`);
+  const status = document.getElementById(`${px}-opt-status`);
+  path?.addEventListener("change", async () => {
+    if (!box.dataset.profile) return;
+    const saved = await neSettingsUpdateClientProfile(box.dataset.profile, { savePath: path.value });
+    if (status) neSettingsShowFadingStatus(status, saved ? "✓ Saved" : "✗ Couldn't save", 2500);
+  });
+  path?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") path.blur();
+  });
+}
+
+// ── Transmission and Deluge labels, per profile ─────────────────────────────
+
+const NE_LABEL_CLIENTS = ["transmission", "deluge"];
+const NE_LABEL_PREFIX = { transmission: "ne-tr", deluge: "ne-dl" };
+const neLabelProfileIds = { transmission: "", deluge: "" };
+
+function neSettingsLabelEl(client, suffix) {
+  return document.getElementById(`${NE_LABEL_PREFIX[client]}-${suffix}`);
+}
+
+function neSettingsLabelProfiles(prefs, client) {
+  return getTorrentProfiles(prefs).filter((profile) => profile.client === client);
+}
+
+function neSettingsSetLabelStatus(client, color, text) {
+  const statusEl = neSettingsLabelEl(client, "status");
+  if (!statusEl) return;
+  statusEl.textContent = text || "";
+  statusEl.style.color = color || (text?.startsWith("✓") ? "#4caf50" : "#888");
+}
+
+export function neSettingsLoadLabelSection(prefs, client) {
+  const profiles = neSettingsLabelProfiles(prefs, client);
+  const current = profiles.find((p) => p.id === neLabelProfileIds[client]) || profiles[0];
+  neLabelProfileIds[client] = current?.id || "";
+  const clientName = TORRENT_CLIENT_LABELS[client];
+
+  neSettingsRenderClientTabs(
+    `${NE_LABEL_PREFIX[client]}-client-tabs`,
+    profiles,
+    neLabelProfileIds[client],
+    async (id) => {
+      neLabelProfileIds[client] = id;
+      neSettingsSetLabelStatus(client, null, "");
+      neSettingsLoadLabelSection(await loadStoredPreferences(), client);
+    },
+  );
+  const copyRow = neSettingsLabelEl(client, "copy-row");
+  if (copyRow) copyRow.hidden = profiles.length < 2;
+  neSettingsFillProfileSelect(
+    neSettingsLabelEl(client, "copy-from"),
+    profiles.filter((p) => p.id !== neLabelProfileIds[client]),
+    "",
+  );
+  const syncLabel = neSettingsLabelEl(client, "sync-label");
+  if (syncLabel) syncLabel.textContent = `Sync from ${current?.name || clientName}`;
+
+  neSettingsLoadClientOptions(NE_LABEL_PREFIX[client], current);
+  neSettingsSetToggleState(`${client}PromptOnSend`, prefs[`${client}PromptOnSend`] !== false);
+  const lists = current ? getLabelLists(prefs, current) : { labels: [], defaultLabels: [] };
+
+  const listEl = neSettingsLabelEl(client, "labels-list");
+  if (listEl) {
+    listEl.innerHTML = "";
+    if (!lists.labels.length) {
+      listEl.innerHTML = '<span class="ne-settings-empty">No labels defined.</span>';
+    } else {
+      lists.labels.forEach((label) => {
+        listEl.appendChild(
+          neSettingsQbtListItem(label, () => neSettingsRemoveClientLabel(client, label)),
+        );
+      });
+    }
+  }
+
+  renderChipList(neSettingsLabelEl(client, "default"), lists.labels, lists.defaultLabels, {
+    single: client === "deluge",
+    emptyText: "No labels yet. Add some below, or sync them from the client.",
+    onChange: (defaultLabels) =>
+      neSettingsUpdateLabelLists(client, (current) => ({ ...current, defaultLabels })),
+  });
+}
+
+// Applies `update(lists)` to the selected profile's labels and saves them.
+async function neSettingsUpdateLabelLists(client, update) {
+  const prefs = await loadStoredPreferences();
+  const profile = neSettingsLabelProfiles(prefs, client).find(
+    (p) => p.id === neLabelProfileIds[client],
+  );
+  if (!profile) return null;
+  const lists = update(getLabelLists(prefs, profile));
+  const clientLabelLists = withLabelLists(prefs, profile, lists);
+  await savePreferences({ clientLabelLists });
+  neSettingsLoadLabelSection({ ...prefs, clientLabelLists }, client);
+  return lists;
+}
+
+async function neSettingsAddClientLabel(client) {
+  const input = neSettingsLabelEl(client, "new-label");
+  const clean = cleanClientLabel(client, input?.value);
+  if (!clean.ok) {
+    if (clean.error) neSettingsSetLabelStatus(client, "#e53935", `✗ ${clean.error}`);
+    return;
+  }
+  input.value = "";
+  neSettingsSetLabelStatus(client, null, "");
+  await neSettingsUpdateLabelLists(client, (lists) =>
+    lists.labels.includes(clean.label)
+      ? lists
+      : { ...lists, labels: [...lists.labels, clean.label] },
+  );
+}
+
+function neSettingsRemoveClientLabel(client, label) {
+  return neSettingsUpdateLabelLists(client, (lists) => ({
+    ...lists,
+    labels: lists.labels.filter((l) => l !== label),
+    defaultLabels: lists.defaultLabels.filter((l) => l !== label),
+    lastLabels: Array.isArray(lists.lastLabels)
+      ? lists.lastLabels.filter((l) => l !== label)
+      : lists.lastLabels,
+  }));
+}
+
+// Reads the labels already used on the selected client and merges them in.
+async function neSettingsSyncClientLabels(client) {
+  const syncBtn = neSettingsLabelEl(client, "sync-btn");
+  const syncIcon = neSettingsLabelEl(client, "sync-icon");
+  const prefs = await loadStoredPreferences();
+  const profile = neSettingsLabelProfiles(prefs, client).find(
+    (p) => p.id === neLabelProfileIds[client],
+  );
+  if (!profile) {
+    neSettingsSetLabelStatus(
+      client,
+      null,
+      `⚠ Add a ${TORRENT_CLIENT_LABELS[client]} client in the extension popup first.`,
+    );
+    return;
+  }
+  syncBtn.disabled = true;
+  syncIcon?.classList.add("is-spinning");
+  neSettingsSetLabelStatus(client, null, "Syncing...");
+  try {
+    const result = await chrome.runtime.sendMessage({
+      type: "clientFetchLabels",
+      client,
+      url: profile.url,
+      username: client === "deluge" ? "" : profile.username,
+      password: getTorrentProfilePassword(prefs, profile.id),
+    });
+    if (!result?.ok) {
+      neSettingsSetLabelStatus(client, "#e53935", `✗ ${neSettingsClientErrorText(result)}`);
+      return;
+    }
+    const found = (result.labels || [])
+      .map((label) => cleanClientLabel(client, label))
+      .filter((clean) => clean.ok)
+      .map((clean) => clean.label);
+    await neSettingsUpdateLabelLists(client, (lists) => ({
+      ...lists,
+      labels: [...new Set([...lists.labels, ...found])].sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: "base" }),
+      ),
+    }));
+    neSettingsSetLabelStatus(
+      client,
+      "#4caf50",
+      found.length
+        ? `✓ Synced from ${profile.name}.`
+        : `✓ ${profile.name} has no labels on its torrents yet.`,
+    );
+  } catch (err) {
+    neSettingsSetLabelStatus(client, "#e53935", `✗ Sync error: ${err.message}`);
+  } finally {
+    syncBtn.disabled = false;
+    syncIcon?.classList.remove("is-spinning");
+  }
+}
+
+async function neSettingsCopyClientLabels(client) {
+  const fromId = neSettingsLabelEl(client, "copy-from")?.value;
+  if (!fromId) return;
+  const prefs = await loadStoredPreferences();
+  const from = neSettingsLabelProfiles(prefs, client).find((p) => p.id === fromId);
+  if (!from) return;
+  const source = getLabelLists(prefs, from);
+  await neSettingsUpdateLabelLists(client, (lists) => ({
+    ...lists,
+    labels: [...source.labels],
+    defaultLabels: [...source.defaultLabels],
+  }));
+  neSettingsSetLabelStatus(client, "#4caf50", `✓ Copied the labels from ${from.name}.`);
+}
+
+function neSettingsWireLabelSection(client) {
+  neSettingsLabelEl(client, "add-label")?.addEventListener("click", () =>
+    neSettingsAddClientLabel(client),
+  );
+  neSettingsLabelEl(client, "new-label")?.addEventListener("keypress", (e) => {
+    if (e.key === "Enter") neSettingsAddClientLabel(client);
+  });
+  neSettingsLabelEl(client, "sync-btn")?.addEventListener("click", () =>
+    neSettingsSyncClientLabels(client),
+  );
+  neSettingsLabelEl(client, "copy-btn")?.addEventListener("click", () =>
+    neSettingsCopyClientLabels(client),
+  );
+}
+
+function neSettingsLabelSectionHtml(client) {
+  const px = NE_LABEL_PREFIX[client];
+  const deluge = client === "deluge";
+  const name = TORRENT_CLIENT_LABELS[client];
+  const desc = deluge
+    ? "Send options and a label for each Deluge client. Pick a client to change its own settings; the label can also be picked per torrent in the Send dialog. Labels come from Deluge's Label plugin (turn it on under Preferences → Plugins in Deluge). Deluge puts one label on each torrent and keeps labels lowercase, and a label that doesn't exist on the client yet is created when you send."
+    : "Send options and labels for each Transmission client. Pick a client to change its own settings; labels can also be picked per torrent in the Send dialog. Labels need Transmission 4 or newer.";
+  return `
+        <section id="ne-settings-${client}" class="ne-settings-section" hidden>
+          <h3 class="ne-settings-section__title"><i class="fa fa-tags" aria-hidden="true"></i> ${name}</h3>
+          <p class="ne-settings-section__desc">${escapeHtml(desc)}</p>
+          <div class="ne-settings-rows" id="ne-settings-${client}-rows"></div>
+          ${neSettingsClientPickerHtml(px, name, "labels")}
+          ${neSettingsClientOptionsHtml(px, client)}
+          <div class="ne-settings-subsection">
+            <p class="ne-settings-subsection__title">${deluge ? "Default Label" : "Default Labels"}</p>
+            ${deluge ? '<p class="ne-settings-row__hint ne-chip-hint">Deluge puts one label on a torrent, so ticking a label unticks the others.</p>' : ""}
+            <div class="ne-chip-list" id="${px}-default" role="group" aria-label="${deluge ? "Default label" : "Default labels"}"></div>
+          </div>
+          <div class="ne-settings-qbt-manage">
+            <p class="ne-settings-subsection__title">Labels</p>
+            <div class="ne-settings-qbt-add-row">
+              <input type="text" id="${px}-new-label" placeholder="New label name" maxlength="64" aria-label="New label name" />
+              <button type="button" id="${px}-add-label" class="ne-settings-btn ne-settings-btn--primary ne-settings-btn--small">Add</button>
+            </div>
+            <div class="ne-settings-qbt-list" id="${px}-labels-list">
+              <span class="ne-settings-empty">No labels defined.</span>
+            </div>
+          </div>
+          <div class="ne-settings-qbt-actions">
+            <button type="button" id="${px}-sync-btn" class="ne-settings-btn ne-settings-btn--primary">
+              <span id="${px}-sync-icon" class="ne-settings-sync-icon">↻</span> <span id="${px}-sync-label">Sync from ${name}</span>
+            </button>
+            <span id="${px}-status" class="ne-settings-status" role="status"></span>
+          </div>
+        </section>`;
+}
+
+// The client buttons and, with two or more clients, the copy row.
+function neSettingsClientPickerHtml(px, name, what) {
+  return `
+          <div class="ne-settings-client-picker">
+            <span class="ne-settings-client-picker__label" id="${px}-client-label">${name} client</span>
+            <div class="ne-settings-client-tabs" id="${px}-client-tabs" role="group" aria-labelledby="${px}-client-label"></div>
+            <div class="ne-settings-field ne-settings-client-copy" id="${px}-copy-row" hidden>
+              <label for="${px}-copy-from">Copy the ${what} from</label>
+              <div class="ne-settings-field__with-action">
+                <select id="${px}-copy-from"></select>
+                <button type="button" class="ne-settings-btn ne-settings-btn--outline ne-settings-btn--small" id="${px}-copy-btn">Copy</button>
+              </div>
+            </div>
+          </div>`;
 }
 
 export function neSettingsWireQbtSection() {
@@ -1214,6 +1920,432 @@ export function neSettingsWireQbtSection() {
   document
     .getElementById("ne-qbt-sync-btn")
     ?.addEventListener("click", neSettingsSyncQbtCategoriesAndTags);
+  document.getElementById("ne-qbt-copy-btn")?.addEventListener("click", neSettingsCopyQbtLists);
+}
+
+// ── Torrent client profiles (summary and Test all; edited in the popup) ─────
+
+// profileId -> { ok, text }, kept while the page is open so re-renders
+// after storage changes don't wipe the results.
+const neClientTestResults = new Map();
+
+export function neSettingsDisplayClientProfiles(prefs) {
+  const listEl = document.getElementById("ne-client-profiles-list");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  const profiles = getTorrentProfiles(prefs);
+  const testAll = document.getElementById("ne-clients-test-all");
+  if (testAll) testAll.hidden = !profiles.length;
+  if (!profiles.length) {
+    listEl.innerHTML =
+      '<p class="ne-settings-monitor-empty">No torrent clients yet. Click the extension icon in your browser toolbar and open the Torrent Client tab to add one.</p>';
+    return;
+  }
+  const defaults = new Set(getDefaultTorrentProfiles(prefs).map((p) => p.id));
+  profiles.forEach((profile) => {
+    let host = profile.url;
+    try {
+      host = new URL(profile.url).host;
+    } catch {
+      /* keep the raw URL */
+    }
+    const options = [
+      profile.savePath && `Save to ${profile.savePath}`,
+      profile.labels && `Labels: ${profile.labels}`,
+      profile.addPaused && "Adds paused",
+      profile.sendTorrentFile && "Sends .torrent files",
+      profile.client === "qbittorrent" && profile.sequential && "Sequential",
+      profile.client === "qbittorrent" && profile.firstLastPiece && "First/last pieces first",
+      profile.client === "qbittorrent" && profile.useNyaaName && "Uses Nyaa titles",
+    ].filter(Boolean);
+    const item = document.createElement("div");
+    item.className = "ne-settings-monitor-item";
+    item.innerHTML = `
+      <div class="ne-settings-monitor-item__info">
+        <span class="ne-settings-monitor-item__title ne-settings-client-name"></span>
+        <div class="ne-settings-monitor-item__meta">
+          <span>${escapeHtml(TORRENT_CLIENT_LABELS[profile.client])} · ${escapeHtml(host)}</span>
+          ${defaults.has(profile.id) ? '<span class="ne-settings-monitor-item__new">Default</span>' : ""}
+          ${options.map((text) => `<span>${escapeHtml(text)}</span>`).join("")}
+        </div>
+      </div>
+      <span class="ne-settings-client-test" role="status"></span>
+      <div class="ne-settings-monitor-item__actions">
+        <button type="button" class="ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small" data-edit>Edit</button>
+        <button type="button" class="ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small" data-delete>Delete</button>
+      </div>
+    `;
+    item.querySelector("[data-edit]").addEventListener("click", () => neSettingsEditClientProfile(profile.id));
+    item.querySelector("[data-delete]").addEventListener("click", () => neSettingsDeleteClientProfile(profile.id));
+    item.querySelector(".ne-settings-client-name").textContent = profile.name;
+    const status = item.querySelector(".ne-settings-client-test");
+    status.dataset.profile = profile.id;
+    const result = neClientTestResults.get(profile.id);
+    if (result) {
+      status.textContent = result.text;
+      status.classList.add(result.ok ? "is-ok" : result.pending ? "is-pending" : "is-error");
+    }
+    listEl.appendChild(item);
+  });
+}
+
+async function neSettingsTestAllClients(button) {
+  const prefs = await loadStoredPreferences();
+  const profiles = getTorrentProfiles(prefs);
+  button.disabled = true;
+  profiles.forEach((p) => neClientTestResults.set(p.id, { pending: true, text: "Testing…" }));
+  neSettingsDisplayClientProfiles(prefs);
+  await Promise.all(
+    profiles.map(async (profile) => {
+      let result;
+      try {
+        result = await chrome.runtime.sendMessage({
+          type: "testConnection",
+          client: profile.client,
+          url: profile.url,
+          username: profile.client === "deluge" ? "" : profile.username,
+          password: getTorrentProfilePassword(prefs, profile.id),
+        });
+      } catch (err) {
+        result = { ok: false, message: err.message };
+      }
+      neClientTestResults.set(
+        profile.id,
+        result?.ok
+          ? { ok: true, text: `✓ Connected${result.version ? ` (${result.version})` : ""}` }
+          : { ok: false, text: `✗ ${neSettingsClientErrorText(result)}` },
+      );
+      neSettingsDisplayClientProfiles(await loadStoredPreferences());
+    }),
+  );
+  button.disabled = false;
+}
+
+export function neSettingsWireClientsSection() {
+  const button = document.getElementById("ne-clients-test-all");
+  button?.addEventListener("click", () => neSettingsTestAllClients(button));
+  document
+    .getElementById("ne-clients-add")
+    ?.addEventListener("click", () => neSettingsEditClientProfile());
+  const refresh = document.getElementById("ne-client-status-refresh");
+  refresh?.addEventListener("change", () => {
+    neSettingsSave("clientStatusRefreshSeconds", normalizeClientStatusRefresh(refresh.value));
+  });
+}
+
+// ── Editing client profiles on the Settings page ────────────────────────────
+// The popup is still where a new address gets its one-time access prompt
+// (the browser only shows it from an extension page); everything else can be
+// changed here.
+
+function neSettingsProfileFieldsHtml(profile, hasPassword) {
+  return `
+    <div class="ne-monitor-form__grid">
+      <label class="ne-monitor-form__field">
+        <span>Name</span>
+        <input type="text" id="ne-cp-name" value="${escapeHtml(profile.name)}" maxlength="${TORRENT_PROFILE_NAME_MAX}" placeholder="e.g. Home NAS" autocomplete="off" />
+      </label>
+      <label class="ne-monitor-form__field">
+        <span>Client</span>
+        <select id="ne-cp-client">
+          ${TORRENT_CLIENTS.map((id) => `<option value="${id}" ${id === profile.client ? "selected" : ""}>${TORRENT_CLIENT_LABELS[id]}</option>`).join("")}
+        </select>
+      </label>
+      <label class="ne-monitor-form__field ne-monitor-form__field--wide">
+        <span>Web UI address</span>
+        <input type="text" id="ne-cp-url" value="${escapeHtml(profile.url)}" placeholder="http://192.168.1.100:8080" autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="ne-monitor-form__field" data-cp-only="qbittorrent transmission">
+        <span>Username <em>(optional)</em></span>
+        <input type="text" id="ne-cp-username" value="${escapeHtml(profile.username)}" autocomplete="off" spellcheck="false" />
+      </label>
+      <label class="ne-monitor-form__field">
+        <span>Password <em>(optional)</em></span>
+        <input type="password" id="ne-cp-password" placeholder="${hasPassword ? "Unchanged (type to replace)" : "No password"}" autocomplete="new-password" />
+      </label>
+    </div>
+    <p class="ne-monitor-form__hint" id="ne-cp-hint"></p>
+    <p class="ne-monitor-form__hint">Send options (default client, save path, add paused and so on), categories, tags and labels are set in the client's own section once it's added.</p>
+  `;
+}
+
+function neSettingsSyncProfileFields(modal) {
+  const client = modal.querySelector("#ne-cp-client").value;
+  modal.querySelectorAll("[data-cp-only]").forEach((el) => {
+    el.hidden = !el.dataset.cpOnly.split(" ").includes(client);
+  });
+  modal.querySelector("#ne-cp-hint").textContent =
+    client === "qbittorrent"
+      ? "qBittorrent needs “Enable Cross-Site Request Forgery (CSRF) protection” turned off under Options → Web UI."
+      : "";
+}
+
+function neSettingsReadProfileFields(modal, profile) {
+  const value = (id) => modal.querySelector(id).value;
+  const client = value("#ne-cp-client");
+  return normalizeTorrentProfile({
+    ...profile,
+    name: value("#ne-cp-name"),
+    client,
+    url: value("#ne-cp-url"),
+    username: client === "deluge" ? "" : value("#ne-cp-username"),
+  });
+}
+
+async function neSettingsTestProfile(profile, prefs) {
+  neClientTestResults.set(profile.id, { pending: true, text: "Testing…" });
+  neSettingsDisplayClientProfiles(prefs);
+  let result;
+  try {
+    result = await chrome.runtime.sendMessage({
+      type: "testConnection",
+      client: profile.client,
+      url: profile.url,
+      username: profile.client === "deluge" ? "" : profile.username,
+      password: getTorrentProfilePassword(prefs, profile.id),
+    });
+  } catch (err) {
+    result = { ok: false, message: err.message };
+  }
+  neClientTestResults.set(
+    profile.id,
+    result?.ok
+      ? { ok: true, text: `✓ Connected${result.version ? ` (${result.version})` : ""}` }
+      : { ok: false, text: `✗ ${neSettingsClientErrorText(result)}` },
+  );
+  neSettingsDisplayClientProfiles(await loadStoredPreferences());
+}
+
+export async function neSettingsEditClientProfile(profileId = null) {
+  const prefs = await loadStoredPreferences();
+  const all = normalizeTorrentProfiles(prefs.torrentClientProfiles);
+  const existing = all.find((p) => p.id === profileId);
+  if (!existing && all.length >= TORRENT_PROFILES_MAX) {
+    window.alert(`You can have up to ${TORRENT_PROFILES_MAX} clients.`);
+    return;
+  }
+  const profile =
+    existing ||
+    normalizeTorrentProfile(
+      {
+        id: createTorrentProfileId(),
+        name: defaultTorrentProfileName("qbittorrent", all),
+        client: "qbittorrent",
+        isDefault: !all.length,
+      },
+      all.length,
+    );
+  const passwords = normalizeTorrentPasswords(prefs.torrentClientPasswords);
+
+  openMonitorModal({
+    title: existing ? `Edit ${existing.name}` : "Add a torrent client",
+    confirmLabel: existing ? "Save" : "Add client",
+    bodyHtml: neSettingsProfileFieldsHtml(profile, !!passwords[profile.id]),
+    onOpen: (modal) => {
+      modal.classList.add("ne-client-editor");
+      neSettingsSyncProfileFields(modal);
+      modal.querySelector("#ne-cp-client").addEventListener("change", (event) => {
+        neSettingsSyncProfileFields(modal);
+        // A name that was filled in for the old client follows the new one.
+        const nameInput = modal.querySelector("#ne-cp-name");
+        if (isAutoTorrentProfileName(nameInput.value)) {
+          nameInput.value = defaultTorrentProfileName(event.target.value, all, profile.id);
+        }
+      });
+    },
+    onConfirm: async (modal) => {
+      const next = neSettingsReadProfileFields(modal, profile);
+      if (!/^https?:\/\/[^/\s]+/i.test(next.url)) {
+        showNotification("Enter the Web UI address, starting with http:// or https://", false);
+        return false;
+      }
+      const typed = modal.querySelector("#ne-cp-password").value;
+      const latest = await loadStoredPreferences();
+      const list = normalizeTorrentProfiles(latest.torrentClientProfiles);
+      const index = list.findIndex((p) => p.id === next.id);
+      if (index === -1) list.push(next);
+      else list[index] = next;
+      const nextPasswords = normalizeTorrentPasswords(latest.torrentClientPasswords);
+      if (typed) nextPasswords[next.id] = typed;
+      await savePreferences({ torrentClientProfiles: list, torrentClientPasswords: nextPasswords });
+      const saved = await loadStoredPreferences();
+      neSettingsLoadValues();
+      // Tests right away, so a missing access permission shows up here.
+      neSettingsTestProfile(next, saved);
+      return true;
+    },
+  });
+}
+
+async function neSettingsDeleteClientProfile(profileId) {
+  const prefs = await loadStoredPreferences();
+  const profile = normalizeTorrentProfiles(prefs.torrentClientProfiles).find((p) => p.id === profileId);
+  if (!profile) return;
+  const confirmed = await neSettingsConfirmModal({
+    title: `Delete ${profile.name}?`,
+    paragraphs: ["The client stays as it is; this only removes it from Nyaa Enhancer."],
+    notes: ["Monitors that send to this client automatically stop doing so."],
+    confirmLabel: "Delete client",
+    danger: true,
+  });
+  if (!confirmed) return;
+  const latest = await loadStoredPreferences();
+  const passwords = normalizeTorrentPasswords(latest.torrentClientPasswords);
+  delete passwords[profileId];
+  const lists = normalizeQbtProfileLists(latest.qbtProfileLists);
+  delete lists[profileId];
+  const labelLists = normalizeClientLabelLists(latest.clientLabelLists);
+  delete labelLists[profileId];
+  neClientTestResults.delete(profileId);
+  await savePreferences({
+    torrentClientProfiles: normalizeTorrentProfiles(latest.torrentClientProfiles).filter(
+      (p) => p.id !== profileId,
+    ),
+    torrentClientPasswords: passwords,
+    qbtProfileLists: lists,
+    clientLabelLists: labelLists,
+  });
+  neSettingsLoadValues();
+}
+
+// ── Keyboard shortcuts ─────────────────────────────────────────────────────
+
+let neShortcutRecording = null;
+
+export function neSettingsUpdateShortcutsSection(enabled) {
+  const section = document.getElementById("ne-shortcuts-options");
+  if (!section) return;
+  section.classList.toggle("is-disabled", !enabled);
+  section.querySelectorAll("button").forEach((button) => {
+    button.disabled = !enabled;
+  });
+}
+
+export function neSettingsRenderShortcuts(prefs) {
+  const list = document.getElementById("ne-shortcut-list");
+  if (!list || neShortcutRecording) return;
+  const bindings = getShortcutBindings(prefs);
+  const off = getDisabledShortcuts(prefs);
+  list.innerHTML = "";
+  KEYBOARD_ACTIONS.forEach((action) => {
+    const row = document.createElement("div");
+    row.className = "ne-shortcut-row";
+    row.classList.toggle("is-off", off.has(action.id));
+    row.innerHTML = `
+      <div class="ne-settings-row__info">
+        <span class="ne-settings-row__label"></span>
+        <span class="ne-settings-row__hint"></span>
+      </div>
+      <button type="button" class="ne-shortcut-key" data-action="${action.id}"></button>
+      <button type="button" class="ne-settings-toggle ne-shortcut-toggle" role="switch" aria-checked="false">
+        <span class="ne-settings-toggle__thumb"></span>
+      </button>
+    `;
+    const toggle = row.querySelector(".ne-shortcut-toggle");
+    neSettingsSyncToggleVisual(toggle, !off.has(action.id));
+    toggle.setAttribute("aria-label", `Use the “${action.label}” shortcut`);
+    toggle.addEventListener("click", () => neSettingsToggleShortcut(action.id, toggle));
+    row.querySelector(".ne-settings-row__label").textContent = action.label;
+    row.querySelector(".ne-settings-row__hint").textContent = action.hint;
+    const key = row.querySelector(".ne-shortcut-key");
+    key.textContent = formatCombo(bindings[action.id]);
+    key.classList.toggle("is-unset", !bindings[action.id]);
+    key.title =
+      bindings[action.id] === action.defaultKey
+        ? "Default key. Click to change."
+        : `Default: ${formatCombo(action.defaultKey)}. Click to change.`;
+    key.addEventListener("click", () => neSettingsRecordShortcut(action.id, key));
+    list.appendChild(row);
+  });
+  neSettingsUpdateShortcutsSection(prefs.keyboardShortcutsEnabled !== false);
+}
+
+async function neSettingsToggleShortcut(actionId, toggle) {
+  if (toggle.disabled) return;
+  const prefs = await loadStoredPreferences();
+  const off = getDisabledShortcuts(prefs);
+  const turningOn = off.has(actionId);
+  if (turningOn) off.delete(actionId);
+  else off.add(actionId);
+  toggle.disabled = true;
+  const saved = await neSettingsSave("keyboardShortcutsOff", [...off]);
+  toggle.disabled = false;
+  if (!saved) return;
+  neSettingsSyncToggleVisual(toggle, turningOn);
+  toggle.closest(".ne-shortcut-row")?.classList.toggle("is-off", !turningOn);
+}
+
+function neSettingsStopRecording() {
+  if (!neShortcutRecording) return;
+  document.removeEventListener("keydown", neShortcutRecording.onKey, true);
+  document.removeEventListener("mousedown", neShortcutRecording.onOutside, true);
+  delete document.body.dataset.neRecordingShortcut;
+  neShortcutRecording = null;
+}
+
+async function neSettingsSaveShortcut(actionId, combo) {
+  const prefs = await loadStoredPreferences();
+  const bindings = getShortcutBindings(prefs);
+  const status = document.getElementById("ne-shortcuts-status");
+  let note = "";
+  if (combo) {
+    for (const action of KEYBOARD_ACTIONS) {
+      if (action.id !== actionId && bindings[action.id] === combo) {
+        bindings[action.id] = "";
+        note = `${formatCombo(combo)} was used by “${action.label}”, which is now off.`;
+      }
+    }
+  }
+  bindings[actionId] = combo;
+  await neSettingsSave("keyboardShortcuts", bindings);
+  neSettingsRenderShortcuts({ ...prefs, keyboardShortcuts: bindings });
+  if (note) neSettingsShowFadingStatus(status, note, 7000);
+}
+
+function neSettingsRecordShortcut(actionId, button) {
+  neSettingsStopRecording();
+  const previous = button.textContent;
+  button.textContent = "Press a key…";
+  button.classList.add("is-recording");
+  document.body.dataset.neRecordingShortcut = "1";
+
+  const finish = (combo) => {
+    neSettingsStopRecording();
+    button.classList.remove("is-recording");
+    if (combo === undefined) {
+      button.textContent = previous;
+      return;
+    }
+    neSettingsSaveShortcut(actionId, combo);
+  };
+  const onKey = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") return finish(undefined);
+    if (event.key === "Backspace" || event.key === "Delete") return finish("");
+    const combo = comboFromEvent(event);
+    if (combo) finish(combo);
+  };
+  const onOutside = (event) => {
+    if (event.target !== button) finish(undefined);
+  };
+  neShortcutRecording = { onKey, onOutside };
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("mousedown", onOutside, true);
+}
+
+export function neSettingsWireShortcutsSection() {
+  document.getElementById("ne-shortcuts-reset")?.addEventListener("click", async () => {
+    neSettingsStopRecording();
+    await neSettingsSave("keyboardShortcuts", {});
+    await neSettingsSave("keyboardShortcutsOff", []);
+    const prefs = await loadStoredPreferences();
+    neSettingsRenderShortcuts(prefs);
+    neSettingsShowFadingStatus(
+      document.getElementById("ne-shortcuts-status"),
+      "✓ Shortcuts reset to their defaults and all switched on.",
+    );
+  });
 }
 
 const VIBE_MIX_DEFAULTS = { genre: 34, tags: 33, studio: 33 };
@@ -2252,6 +3384,9 @@ export function neSettingsConfirmModal({
     modal.append(header, body, footer);
     overlay.appendChild(modal);
     document.body.appendChild(overlay);
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    const releaseFocus = trapFocus(modal);
 
     const onKey = (event) => {
       if (event.key === "Escape") {
@@ -2261,6 +3396,7 @@ export function neSettingsConfirmModal({
     };
     const finish = (confirmed) => {
       document.removeEventListener("keydown", onKey, true);
+      releaseFocus();
       neSettingsCloseConfirmModal(overlay);
       resolve(confirmed);
     };
@@ -2425,12 +3561,32 @@ export function neSettingsWireBackupSection() {
 }
 
 export function neSettingsBuildPageHTML() {
-  const navLinks = NE_SETTINGS_NAV_SECTIONS
-    .map(
-      (s) =>
-        `<button type="button" class="ne-settings-nav__link" data-target="${s.id}">${s.label}</button>`,
-    )
-    .join("");
+  const navLinks = NE_SETTINGS_NAV_GROUPS.map(
+    (group) => `
+      <div class="ne-settings-nav__group" data-group="${group.id}" style="--ne-nav-accent: ${group.accent}">
+        <button type="button" class="ne-settings-nav__heading" aria-expanded="false" aria-controls="ne-settings-nav-items-${group.id}">
+          <span class="ne-settings-nav__tile" aria-hidden="true"><i class="fa ${group.icon} fa-fw"></i></span>
+          <span class="ne-settings-nav__heading-label" id="ne-settings-nav-${group.id}">${group.label}</span>
+          <i class="fa fa-chevron-down ne-settings-nav__chevron" aria-hidden="true"></i>
+        </button>
+        <div class="ne-settings-nav__items" id="ne-settings-nav-items-${group.id}">
+          <div class="ne-settings-nav__items-inner">
+            ${group.items
+              .map(
+                (s) =>
+                  `<button type="button" class="ne-settings-nav__link" data-target="${s.id}" aria-describedby="ne-settings-nav-${group.id}"><i class="fa ${s.icon} fa-fw" aria-hidden="true"></i><span>${s.label}</span></button>`,
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>`,
+  ).join("");
+  const jumpOptions = NE_SETTINGS_NAV_GROUPS.map(
+    (group) =>
+      `<optgroup label="${group.label}">${group.items
+        .map((s) => `<option value="${s.id}">${s.label}</option>`)
+        .join("")}</optgroup>`,
+  ).join("");
 
   const page = document.createElement("div");
   page.className = "ne-settings-page";
@@ -2439,8 +3595,19 @@ export function neSettingsBuildPageHTML() {
       <h1>Settings</h1>
       <p class="ne-settings-page__subtitle">
         Configure how Nyaa Enhancer behaves on this site.
-        Torrent client connection and API keys (ameNZB, TMDB) are managed in the
-        <strong>extension popup</strong> (click the extension icon in your browser toolbar).
+        <span class="ne-settings-info">
+          <button type="button" class="ne-settings-info__btn" aria-expanded="false"
+            aria-controls="ne-settings-info-pop" aria-describedby="ne-settings-info-pop">
+            <i class="fa fa-info-circle" aria-hidden="true"></i> What's in the popup?
+          </button>
+          <span class="ne-settings-info__pop" id="ne-settings-info-pop" role="tooltip">
+            Torrent clients can be added and edited here, under Torrent Clients. A few
+            things live in the <strong>extension popup</strong> (click the extension icon
+            in your browser toolbar): the ameNZB and TMDB API keys, your WebDAV login for
+            Cloud Sync, and the one-time Test Connection that lets your browser reach a
+            new torrent client.
+          </span>
+        </span>
       </p>
       <div class="ne-settings-search">
         <div class="ne-settings-search__field">
@@ -2462,32 +3629,36 @@ export function neSettingsBuildPageHTML() {
         <p class="ne-settings-search__status" id="ne-settings-search-status" role="status"></p>
       </div>
     </header>
+    <div class="ne-settings-jump">
+      <label class="ne-settings-jump__label" for="ne-settings-jump"><i class="fa fa-list-ul" aria-hidden="true"></i> Section</label>
+      <select id="ne-settings-jump">${jumpOptions}</select>
+    </div>
     <div class="ne-settings-layout">
-      <nav class="ne-settings-nav" aria-label="Settings categories">${navLinks}</nav>
+      <nav class="ne-settings-nav" aria-label="Settings sections">${navLinks}</nav>
       <div class="ne-settings-main">
         <p class="ne-settings-search-empty" id="ne-settings-search-empty" hidden>No settings match your search.</p>
         <section id="ne-settings-download" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-download" aria-hidden="true"></i> Download</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-download" aria-hidden="true"></i> Download</h3>
           <p class="ne-settings-section__desc">Options for batch torrent file downloads from the torrent list.</p>
           <div class="ne-settings-rows" id="ne-settings-download-rows"></div>
         </section>
         <section id="ne-settings-interface" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-sliders" aria-hidden="true"></i> Interface</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-sliders" aria-hidden="true"></i> Interface</h3>
           <p class="ne-settings-section__desc">Control which buttons and controls appear on Nyaa pages.</p>
           <div class="ne-settings-rows" id="ne-settings-interface-rows"></div>
         </section>
         <section id="ne-settings-navbar" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-bars" aria-hidden="true"></i> Navbar</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-bars" aria-hidden="true"></i> Navbar</h3>
           <p class="ne-settings-section__desc">Show or hide built-in Nyaa header links and search controls.</p>
           <div class="ne-settings-rows" id="ne-settings-navbar-rows"></div>
         </section>
         <section id="ne-settings-filters" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-filter" aria-hidden="true"></i> Filters</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-filter" aria-hidden="true"></i> Filters</h3>
           <p class="ne-settings-section__desc">Filter options for the torrent list. Active filters (dead torrents, minimum seeders, blocked/required keywords, file size, completed downloads, upload date, and history) and saved presets are configured in the Filters panel above the torrent table.</p>
           <div class="ne-settings-rows" id="ne-settings-filters-rows"></div>
         </section>
         <section id="ne-settings-quicksearch" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-search" aria-hidden="true"></i> Quick Search</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-search" aria-hidden="true"></i> Quick Search</h3>
           <p class="ne-settings-section__desc">Options for the Quick Search popup on the torrent list.</p>
           <div class="ne-settings-field">
             <label for="ne-quicksearch-provider">Anime title provider</label>
@@ -2500,7 +3671,7 @@ export function neSettingsBuildPageHTML() {
           <p class="ne-settings-notice">Tenrai allows 120 requests per minute and 4 per second. All Tenrai requests from Quick Search and Similar Anime share one queue across every tab and stay below that limit.</p>
         </section>
         <section id="ne-settings-autoload" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-bolt" aria-hidden="true"></i> Auto-load</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-bolt" aria-hidden="true"></i> Auto-load</h3>
           <p class="ne-settings-section__desc">Load extra torrent pages in place until a visible-count target is reached. The Auto-load bar sits above the torrent table.</p>
           <div class="ne-settings-rows" id="ne-settings-autoload-rows"></div>
           <div class="ne-settings-subsection" id="ne-autoload-options" data-depends-on="showAutoLoad">
@@ -2524,7 +3695,7 @@ export function neSettingsBuildPageHTML() {
           </div>
         </section>
         <section id="ne-settings-history" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-history" aria-hidden="true"></i> History</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-history" aria-hidden="true"></i> History</h3>
           <p class="ne-settings-section__desc">Local log of torrent pages you visit, magnets you copy, files you download, and torrents you send. Off by default.</p>
           <div class="ne-settings-rows" id="ne-settings-history-rows"></div>
           <div class="ne-settings-subsection" id="ne-history-options">
@@ -2546,13 +3717,29 @@ export function neSettingsBuildPageHTML() {
           <p class="ne-settings-notice">When History is off, nothing is logged. When it is on, entries are kept in this browser's local storage. History only leaves this browser if you turn on Include history under Cloud Sync, and then only to your own WebDAV server.</p>
         </section>
         <section id="ne-settings-view" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-file-text-o" aria-hidden="true"></i> Torrent View Page</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-file-text-o" aria-hidden="true"></i> Torrent View Page</h3>
           <p class="ne-settings-section__desc">Customize individual torrent view pages.</p>
           <div class="ne-settings-rows" id="ne-settings-view-rows"></div>
         </section>
         <section id="ne-settings-monitoring" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-bell" aria-hidden="true"></i> Monitoring</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-bell" aria-hidden="true"></i> Monitoring</h3>
           <p class="ne-settings-section__desc">Track new uploads from favorite uploaders or torrents matching specific keywords. Notifications appear in the sidebar on the left edge of the screen.</p>
+          <div class="ne-settings-input-grid">
+            <div class="ne-settings-field">
+              <label for="ne-monitor-interval">Check for new uploads</label>
+              <select id="ne-monitor-interval">
+                ${MONITOR_CHECK_OPTIONS.map((option) => `<option value="${option.value}">${option.label}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="ne-similar-cache-actions">
+            <button type="button" id="ne-monitor-check-now" class="ne-settings-btn ne-settings-btn--secondary">
+              <i class="fa fa-refresh" aria-hidden="true"></i>
+              Check now
+            </button>
+            <span id="ne-monitor-check-status" class="ne-settings-status" role="status"></span>
+          </div>
+          <p class="ne-settings-row__hint">Checks happen while you browse Nyaa, at most this often across all your tabs, using Nyaa's RSS feeds one at a time. New monitors are checked right away. Nyaa monitors are always checked on Nyaa and Sukebei monitors on Sukebei, whichever site you're browsing.</p>
           <div class="ne-settings-monitor-tabs" role="tablist">
             <button type="button" class="ne-settings-monitor-tab is-active" data-monitor-tab="users" role="tab" aria-selected="true">User Monitoring</button>
             <button type="button" class="ne-settings-monitor-tab" data-monitor-tab="keywords" role="tab" aria-selected="false">Keyword Monitoring</button>
@@ -2561,11 +3748,18 @@ export function neSettingsBuildPageHTML() {
             <details class="ne-settings-howto">
               <summary>How to monitor a user</summary>
               <ol>
-                <li>Visit any user's page on Nyaa (e.g. <code>/user/username</code>)</li>
-                <li>Click the <strong>Monitor</strong> button next to their name</li>
-                <li>You'll receive notifications in the sidebar when they upload new torrents</li>
+                <li>Visit any user's page on Nyaa (e.g. <code>/user/username</code>) and click the <strong>Monitor</strong> button next to their name, or add the username below</li>
+                <li>New uploads appear in the Monitored sidebar on the left edge, with buttons to copy the magnet, send it to your client, or download the .torrent</li>
               </ol>
             </details>
+            <div class="ne-settings-keyword-add ne-monitor-form">
+              <input type="text" id="ne-monitor-user-input" placeholder="Username or user page link" autocomplete="off" spellcheck="false" />
+              <select id="ne-monitor-user-site" aria-label="Site">
+                ${MONITOR_SITES.map((id) => `<option value="${id}" ${id === getCurrentNyaaSite() ? "selected" : ""}>${MONITOR_SITE_LABELS[id]}</option>`).join("")}
+              </select>
+              <button type="button" id="ne-add-monitor-user" class="ne-settings-btn ne-settings-btn--primary ne-settings-btn--small">Add Monitor</button>
+            </div>
+            <p class="ne-settings-status" id="ne-monitor-user-status" role="status"></p>
             <div class="ne-settings-monitor-header">
               <h3>Currently Monitored Users</h3>
               <button type="button" id="ne-unmonitor-all-users" class="ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small">Unmonitor All</button>
@@ -2576,15 +3770,19 @@ export function neSettingsBuildPageHTML() {
             <details class="ne-settings-howto">
               <summary>How to monitor keywords</summary>
               <ol>
-                <li>Visit the Nyaa homepage or any page with the torrent list</li>
-                <li>Click the <strong>Keyword Monitor</strong> button in the toolbar, or add keywords below</li>
-                <li>You'll receive sidebar notifications when new torrents match your keywords</li>
+                <li>Search on Nyaa and click the <strong>Keyword Monitor</strong> button in the toolbar (it starts from your current search), or add a search below</li>
+                <li>Pick the site, a category, a filter (No remakes / Trusted only) and optionally an uploader</li>
+                <li>Turn on <strong>Apply filters</strong> to only be told about torrents that pass your Filters panel rules, such as blocked keywords, resolution or file size</li>
               </ol>
             </details>
             <div class="ne-settings-keyword-add">
-              <input type="text" id="ne-monitor-keyword-input" placeholder="Enter keyword to monitor" />
+              <input type="text" id="ne-monitor-keyword-input" placeholder="Keyword or search to monitor" />
               <button type="button" id="ne-add-monitor-keyword" class="ne-settings-btn ne-settings-btn--primary ne-settings-btn--small">Add Monitor</button>
             </div>
+            <div class="ne-monitor-form ne-settings-monitor-scope">
+              ${keywordScopeFieldsHtml("ne-mk", { site: getCurrentNyaaSite() }, { showSite: false })}
+            </div>
+            <p class="ne-settings-status" id="ne-monitor-keyword-status" role="status"></p>
             <div class="ne-settings-monitor-header">
               <h3>Currently Monitored Keywords</h3>
               <button type="button" id="ne-unmonitor-all-keywords" class="ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small">Unmonitor All</button>
@@ -2593,12 +3791,12 @@ export function neSettingsBuildPageHTML() {
           </div>
         </section>
         <section id="ne-settings-animetosho" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> AnimeTosho</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> AnimeTosho</h3>
           <p class="ne-settings-section__desc">AnimeTosho links and metadata on supported anime torrents.</p>
           <div class="ne-settings-rows" id="ne-settings-animetosho-rows"></div>
         </section>
         <section id="ne-settings-amenzb" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> ameNZB</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> ameNZB</h3>
           <p class="ne-settings-section__desc">ameNZB release links and metadata on supported torrents. Requires an API key configured in the extension popup.</p>
           <div class="ne-settings-rows" id="ne-settings-amenzb-rows"></div>
           <div class="ne-settings-row ne-settings-row--quota">
@@ -2612,19 +3810,19 @@ export function neSettingsBuildPageHTML() {
           </p>
         </section>
         <section id="ne-settings-nekobt" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> nekoBT</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> nekoBT</h3>
           <p class="ne-settings-section__desc">nekoBT release links and metadata sections.</p>
           <div class="ne-settings-rows" id="ne-settings-nekobt-rows"></div>
           <p class="ne-settings-notice">Rate limits are enforced but not publicly disclosed. If exceeded, requests will silently fail until the limit resets.</p>
         </section>
         <section id="ne-settings-tsukihime" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> Tsukihime</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> Tsukihime</h3>
           <p class="ne-settings-section__desc">Tsukihime release links and metadata sections.</p>
           <div class="ne-settings-rows" id="ne-settings-tsukihime-rows"></div>
           <p class="ne-settings-notice">Tsukihime API rate limits are currently unknown. Excessive use may trigger rate limiting.</p>
         </section>
         <section id="ne-settings-similar" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-random" aria-hidden="true"></i> Similar Anime</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-random" aria-hidden="true"></i> Similar Anime</h3>
           <p class="ne-settings-section__desc">Show related, recommended, and same-vibe anime in a Similar tab on torrent view pages.</p>
           <div class="ne-settings-rows" id="ne-settings-similar-rows"></div>
           <p class="ne-settings-disclaimer" id="ne-similar-tmdb-disclaimer">
@@ -2689,7 +3887,7 @@ export function neSettingsBuildPageHTML() {
           </p>
         </section>
         <section id="ne-settings-features" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-star" aria-hidden="true"></i> Additional Features</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-star" aria-hidden="true"></i> Additional Features</h3>
           <p class="ne-settings-section__desc">Extra enhancements for browsing and discovering torrents.</p>
           <div class="ne-settings-rows" id="ne-settings-features-rows"></div>
           <div class="ne-settings-subsection" id="ne-sp-options">
@@ -2712,24 +3910,58 @@ export function neSettingsBuildPageHTML() {
           </div>
         </section>
         <section id="ne-settings-highlights" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-paint-brush" aria-hidden="true"></i> Highlights</h2>
-          <p class="ne-settings-section__desc">Color torrent list rows when the name contains a keyword you choose. Phrases like <code>SubsPlease</code> are matched as-is, ignoring case. If several keywords match the same torrent, the longest one is used.</p>
+          <h3 class="ne-settings-section__title"><i class="fa fa-paint-brush" aria-hidden="true"></i> Highlights</h3>
+          <p class="ne-settings-section__desc">Color torrent list rows when the name contains a keyword you choose. Phrases like <code>SubsPlease</code> are matched as-is, ignoring case. Wrap a keyword in slashes for a regular expression, like <code>/\\bS0[1-3]E\\d+\\b/</code>. If several keywords match the same torrent, the longest one is used.</p>
           <div class="ne-settings-rows" id="ne-settings-highlights-rows"></div>
           <div class="ne-settings-hl-add">
             <input type="text" id="ne-hl-keyword-input" placeholder="Keyword or phrase (e.g. SubsPlease)" />
             <input type="color" id="ne-hl-keyword-color" value="#8e44ad" title="Highlight color" aria-label="Highlight color" />
             <button type="button" id="ne-add-hl-keyword" class="ne-settings-btn ne-settings-btn--primary ne-settings-btn--small">Add</button>
           </div>
+          <p class="ne-settings-match-hint" id="ne-hl-keyword-hint" aria-live="polite"></p>
+          <div class="ne-settings-field ne-settings-hl-test">
+            <label for="ne-hl-test-title">Try it on a torrent title</label>
+            <input type="text" id="ne-hl-test-title" placeholder="Paste a title, e.g. [SubsPlease] Frieren - 05 (1080p).mkv" autocomplete="off" spellcheck="false" />
+          </div>
+          <p class="ne-settings-match-hint" id="ne-hl-test-result" aria-live="polite"></p>
           <div class="ne-settings-monitor-header">
             <h3>Keyword colors</h3>
             <button type="button" id="ne-remove-all-hl-keywords" class="ne-settings-btn ne-settings-btn--ghost ne-settings-btn--small">Remove All</button>
           </div>
           <div id="ne-hl-keywords-list" class="ne-settings-hl-list"></div>
         </section>
+        <section id="ne-settings-clients" class="ne-settings-section">
+          <h3 class="ne-settings-section__title"><i class="fa fa-cloud-upload" aria-hidden="true"></i> Torrent Clients</h3>
+          <p class="ne-settings-section__desc">Add several clients, like a home NAS and a seedbox, each with its own save path, labels and options. You can edit them here or in the extension popup (Torrent Client tab).</p>
+          <div class="ne-settings-monitor-list" id="ne-client-profiles-list"></div>
+          <div class="ne-similar-cache-actions">
+            <button type="button" id="ne-clients-add" class="ne-settings-btn ne-settings-btn--primary">
+              <i class="fa fa-plus" aria-hidden="true"></i>
+              Add client
+            </button>
+            <button type="button" id="ne-clients-test-all" class="ne-settings-btn ne-settings-btn--secondary" hidden>
+              <i class="fa fa-plug" aria-hidden="true"></i>
+              Test all
+            </button>
+          </div>
+          <p class="ne-settings-row__hint">The first time you use a new address, your browser has to allow access to it. Open the extension popup, pick the client and press <strong>Test Connection</strong> once; the browser only shows that prompt from the popup.</p>
+          <div class="ne-settings-rows" id="ne-settings-clients-rows"></div>
+          <div class="ne-settings-input-grid ne-settings-client-refresh">
+            <div class="ne-settings-field">
+              <label for="ne-client-status-refresh">Refresh client status</label>
+              <select id="ne-client-status-refresh">
+                ${CLIENT_STATUS_REFRESH_OPTIONS.map((option) => `<option value="${option.value}">${option.label}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <p class="ne-settings-row__hint">How often the status badges ask your clients while a Nyaa page is open. Open tabs share one answer, and polling pauses when nothing on the page is in a client. Click a badge and choose Refresh status to update right away.</p>
+        </section>
         <section id="ne-settings-qbt" class="ne-settings-section" hidden>
-          <h2 class="ne-settings-section__title"><i class="fa fa-folder-open" aria-hidden="true"></i> qBittorrent Categories &amp; Tags</h2>
-          <p class="ne-settings-section__desc">Define categories and tags to apply when sending torrents. Set global defaults or choose per-torrent via the Send dialog.</p>
+          <h3 class="ne-settings-section__title"><i class="fa fa-tags" aria-hidden="true"></i> qBittorrent</h3>
+          <p class="ne-settings-section__desc">Send options, categories and tags for each qBittorrent client. Pick a client to change its own settings; the category and tags can also be picked per torrent in the Send dialog.</p>
           <div class="ne-settings-rows" id="ne-settings-qbt-rows"></div>
+          ${neSettingsClientPickerHtml("ne-qbt", "qBittorrent", "lists")}
+          ${neSettingsClientOptionsHtml("ne-qbt", "qbittorrent")}
           <div class="ne-settings-subsection">
             <p class="ne-settings-subsection__title">Default Category</p>
             <div class="ne-settings-field">
@@ -2738,9 +3970,7 @@ export function neSettingsBuildPageHTML() {
           </div>
           <div class="ne-settings-subsection">
             <p class="ne-settings-subsection__title">Default Tags</p>
-            <div class="ne-settings-qbt-tags" id="ne-qbt-default-tags">
-              <span class="ne-settings-empty">No tags defined yet.</span>
-            </div>
+            <div class="ne-chip-list" id="ne-qbt-default-tags" role="group" aria-label="Default tags"></div>
           </div>
           <div class="ne-settings-qbt-grid">
             <div class="ne-settings-qbt-manage">
@@ -2766,13 +3996,27 @@ export function neSettingsBuildPageHTML() {
           </div>
           <div class="ne-settings-qbt-actions">
             <button type="button" id="ne-qbt-sync-btn" class="ne-settings-btn ne-settings-btn--primary">
-              <span id="ne-qbt-sync-icon" class="ne-settings-sync-icon">↻</span> Sync from qBittorrent
+              <span id="ne-qbt-sync-icon" class="ne-settings-sync-icon">↻</span> <span id="ne-qbt-sync-label">Sync from qBittorrent</span>
             </button>
             <span id="ne-qbt-sync-status" class="ne-settings-status"></span>
           </div>
         </section>
+${NE_LABEL_CLIENTS.map(neSettingsLabelSectionHtml).join("")}
+        <section id="ne-settings-shortcuts" class="ne-settings-section">
+          <h3 class="ne-settings-section__title"><i class="fa fa-keyboard-o" aria-hidden="true"></i> Keyboard Shortcuts</h3>
+          <p class="ne-settings-section__desc">Keys for the torrent list and torrent pages. On the list they act on the highlighted torrent, or on your selected torrents when nothing is highlighted. Shortcuts are ignored while you type in a text field.</p>
+          <div class="ne-settings-rows" id="ne-settings-shortcuts-rows"></div>
+          <div class="ne-settings-subsection" id="ne-shortcuts-options" data-depends-on="keyboardShortcutsEnabled">
+            <div class="ne-shortcut-list" id="ne-shortcut-list"></div>
+            <div class="ne-similar-cache-actions">
+              <button type="button" id="ne-shortcuts-reset" class="ne-settings-btn ne-settings-btn--outline ne-settings-btn--small">Reset to defaults</button>
+              <span id="ne-shortcuts-status" class="ne-settings-status" role="status"></span>
+            </div>
+            <p class="ne-settings-row__hint">Click a key to change it, then press the new key (modifiers like Shift, Ctrl and Alt work too). Press Backspace to clear the key, or Escape to cancel. Reset to defaults also switches every shortcut back on.</p>
+          </div>
+        </section>
         <section id="ne-settings-cloud" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-cloud" aria-hidden="true"></i> Cloud Sync</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-cloud" aria-hidden="true"></i> Cloud Sync</h3>
           <p class="ne-settings-section__desc">Keep your settings in your own WebDAV storage (Nextcloud, a Synology NAS, Koofr and others), so every browser you turn this on in stays in sync. Changes are uploaded a few seconds after you make them, and your other browsers pick them up while you use Nyaa there (you choose how often below), and right away when you open this Settings page.</p>
           <details class="ne-settings-howto" id="ne-cloud-guide">
             <summary>How to set it up</summary>
@@ -2832,7 +4076,7 @@ export function neSettingsBuildPageHTML() {
           <p class="ne-settings-notice">Your data only goes to the server you enter here. These Cloud Sync settings stay in this browser. The WebDAV login is only uploaded with Include credentials on, and it never replaces another browser's own login. Use https:// addresses so your password and settings are encrypted on the way.</p>
         </section>
         <section id="ne-settings-cache" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-hdd-o" aria-hidden="true"></i> Cache</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-hdd-o" aria-hidden="true"></i> Cache</h3>
           <p class="ne-settings-section__desc">Results stored on this device so the extension doesn't ask the same APIs again. Clearing is safe: anything removed is fetched again the next time it's needed.</p>
           <div class="ne-settings-rows">
             <div class="ne-settings-row">
@@ -2860,8 +4104,36 @@ export function neSettingsBuildPageHTML() {
           </div>
           <p class="ne-settings-notice">Settings, history, and credentials are not touched. Pages that are already open keep their in-memory results until you reload them.</p>
         </section>
+        <section id="ne-settings-privacy" class="ne-settings-section">
+          <h3 class="ne-settings-section__title"><i class="fa fa-shield" aria-hidden="true"></i> Privacy</h3>
+          <p class="ne-settings-section__desc">Nyaa Enhancer doesn't collect, track, sell or share anything about you. There are no analytics, no accounts and no servers of ours, so nothing you do is ever sent to the developer.</p>
+          <div class="ne-settings-rows">
+            <div class="ne-settings-row">
+              <div class="ne-settings-row__info">
+                <span class="ne-settings-row__label">Stored only in your browser</span>
+                <span class="ne-settings-row__hint">Settings, filters, monitors, history and caches live in this browser's extension storage. On/off settings use your browser's own sync if you have it turned on; logins, API keys, lists and history stay on this device.</span>
+              </div>
+            </div>
+            <div class="ne-settings-row">
+              <div class="ne-settings-row__info">
+                <span class="ne-settings-row__label">Sites it talks to</span>
+                <span class="ne-settings-row__hint">The Nyaa site you're on and, only for the features you use, AnimeTosho, ameNZB, nekoBT, Tsukihime, releases.moe (SeaDex), TMDB, Tenrai, AniList, TheXEM and animeapi.my.id. They get only what a lookup needs, such as a title or ID.</span>
+              </div>
+            </div>
+            <div class="ne-settings-row">
+              <div class="ne-settings-row__info">
+                <span class="ne-settings-row__label">Your own servers</span>
+                <span class="ne-settings-row__hint">Torrent clients and WebDAV Cloud Sync connect only to addresses you add. Logins are left out of backups and Cloud Sync unless you choose to include them.</span>
+              </div>
+            </div>
+          </div>
+          <p class="ne-settings-section__desc ne-settings-privacy-link">
+            <a href="https://github.com/Arad119/Nyaa-Enhancer/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Read the full privacy policy</a>
+            on GitHub.
+          </p>
+        </section>
         <section id="ne-settings-backup" class="ne-settings-section">
-          <h2 class="ne-settings-section__title"><i class="fa fa-database" aria-hidden="true"></i> Backup &amp; Reset</h2>
+          <h3 class="ne-settings-section__title"><i class="fa fa-database" aria-hidden="true"></i> Backup &amp; Reset</h3>
           <p class="ne-settings-section__desc">Move your settings to another browser or device with a JSON file, or go back to the defaults.</p>
           <div class="ne-settings-subsection">
             <p class="ne-settings-subsection__title">Export settings</p>
@@ -3132,6 +4404,50 @@ export function neSettingsBuildPageHTML() {
   page.querySelector("#ne-settings-qbt-rows").append(
     neSettingsCreateToggleRow("qbtPromptOnSend", "Prompt on Send", "Show a dialog to pick category and tags each time you Send a torrent."),
   );
+  page.querySelector("#ne-settings-transmission-rows").append(
+    neSettingsCreateToggleRow("transmissionPromptOnSend", "Prompt on Send", "Show a dialog to pick labels each time you Send a torrent."),
+  );
+  page.querySelector("#ne-settings-deluge-rows").append(
+    neSettingsCreateToggleRow("delugePromptOnSend", "Prompt on Send", "Show a dialog to pick a label each time you Send a torrent."),
+  );
+
+  page.querySelector("#ne-settings-clients-rows").append(
+    neSettingsCreateToggleRow(
+      "torrentClientPromptProfiles",
+      "Ask which client on Send",
+      "With more than one client, the Send dialog lets you tick which ones to send to. Turn off to always send to the clients marked as default in the popup.",
+    ),
+    neSettingsCreateToggleRow(
+      "showClientStatus",
+      "Show client status on torrents",
+      "Mark torrents that are already in one of your clients, like “Downloading 45%” or “Seeding”. Click a badge to pause, resume or remove the torrent.",
+    ),
+  );
+
+  page.querySelector("#ne-settings-shortcuts-rows").append(
+    neSettingsCreateToggleRow(
+      "keyboardShortcutsEnabled",
+      "Enable keyboard shortcuts",
+      "Turns every shortcut on or off at once. Below, switch off the ones you don't use; they keep their key for when you switch them back on.",
+    ),
+  );
+
+  // Put the sections in sidebar order, each group under its own heading.
+  const main = page.querySelector(".ne-settings-main");
+  NE_SETTINGS_NAV_GROUPS.forEach((group) => {
+    const heading = document.createElement("h2");
+    heading.className = "ne-settings-group-heading";
+    heading.dataset.group = group.id;
+    heading.textContent = group.label;
+    main.appendChild(heading);
+    group.items.forEach((item) => {
+      const section = page.querySelector(`#${item.id}`);
+      if (section) {
+        section.dataset.group = group.id;
+        main.appendChild(section);
+      }
+    });
+  });
 
   return page;
 }
@@ -3152,9 +4468,14 @@ export async function handleSettingsPage() {
   neSettingsWireToggles();
   neSettingsWireNav();
   neSettingsWireSearch();
+  neSettingsWireInfo();
   neSettingsWireMonitoringSection();
+  neSettingsWireShortcutsSection();
+  neSettingsWireClientsSection();
   neSettingsWireHighlightsSection();
   neSettingsWireQbtSection();
+  NE_LABEL_CLIENTS.forEach(neSettingsWireLabelSection);
+  ["ne-qbt", ...NE_LABEL_CLIENTS.map((client) => NE_LABEL_PREFIX[client])].forEach(neSettingsWireClientOptions);
   neSettingsWireScreenshotInputs();
   neSettingsWireHistorySection();
   neSettingsWireShowMoreSection();
@@ -3191,7 +4512,7 @@ export async function handleSettingsPage() {
       });
     }
     neSettingsLoadValues();
-    if (changes.monitoredUsers || changes.monitoredKeywords) {
+    if (changes.monitoredUsers || changes.monitoredKeywords || changes.monitorState) {
       neSettingsLoadMonitoringLists();
     }
   });

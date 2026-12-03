@@ -1,6 +1,7 @@
 import { getPreferences, loadStoredPreferences, savePreferences } from "../../../shared/prefs.js";
 import { convertToBytes, fetchJsonViaBackground, formatNekoBTBytes, isNyaaTorrentDataRow, showNotification, syncSelectionToVisibleRows } from "../../internal.js";
 import { fetchJsonRequestViaBackground } from "../../core/fetch.js";
+import { trapFocus } from "../../core/focus-trap.js";
 import { lookupSimilarExternalIds } from "../similar/api.js";
 import {
   QUICK_SEARCH_PRESETS_MAX,
@@ -1130,9 +1131,13 @@ export function clearQuickSearchState() {
   return saveQuickSearchState(getDefaultQuickSearchState());
 }
 
+let releaseQuickSearchFocus = null;
+
 export function closeQuickFilterPopup(immediate = false) {
   const popup = document.querySelector(".quick-filter-popup");
   const overlay = document.querySelector(".quick-filter-overlay");
+  releaseQuickSearchFocus?.();
+  releaseQuickSearchFocus = null;
   if (!popup && !overlay) return;
   document.body.style.overflow = "";
   if (immediate) {
@@ -1540,6 +1545,9 @@ export function showQuickFilterPopup(options = {}) {
   document.body.appendChild(overlay);
   document.body.appendChild(popup);
   document.body.style.overflow = "hidden";
+  popup.setAttribute("role", "dialog");
+  popup.setAttribute("aria-modal", "true");
+  releaseQuickSearchFocus = trapFocus(popup);
 
   initQuickSearchFileSizeControls();
 
@@ -1723,6 +1731,8 @@ export function showQuickFilterPopup(options = {}) {
   });
 
   const closePopup = () => {
+    releaseQuickSearchFocus?.();
+    releaseQuickSearchFocus = null;
     popup.classList.add("hiding");
     overlay.classList.add("hiding");
     document.body.style.overflow = "";

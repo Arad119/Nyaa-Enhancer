@@ -27,7 +27,7 @@
 <h3 align="center">Nyaa Enhancer</h3>
 
   <p align="center">
-    A comprehensive browser extension that enhances Nyaa torrent sites with batch copy/download/send, on-page filtering, monitoring, torrent-client integration, settings backup and WebDAV cloud sync, metadata from external websites (AnimeTosho, ameNZB, nekoBT, Tsukihime, and SeaDex), and a Similar tab for related, recommended, and same-vibe anime.
+    A comprehensive browser extension that enhances Nyaa torrent sites with batch copy/download/send, on-page filtering, user and keyword monitoring, multi-client torrent integration with live status, keyboard shortcuts, settings backup and WebDAV cloud sync, metadata from external websites (AnimeTosho, ameNZB, nekoBT, Tsukihime, and SeaDex), and a Similar tab for related, recommended, and same-vibe anime.
   </p>
 </div>
 
@@ -60,7 +60,7 @@
 
 ![Nyaa-Enhancer Screenshot][product-screenshot]
 
-Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workflow. It adds batch magnet copy, torrent download, and send-to-client actions, an on-page Filters panel (including a multi-category filter), Quick Search, user and keyword monitoring, settings Export/Import and Cloud Sync through your own WebDAV storage, optional metadata from AnimeTosho, ameNZB, nekoBT, Tsukihime, and SeaDex, and a Similar tab that finds related, recommended, and same-vibe anime. Most options live on a Settings page in the Nyaa navbar; the extension popup is reserved for torrent-client connection details, API keys, and the Cloud Sync login.
+Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workflow. It adds batch magnet copy, torrent download, and send-to-client actions for one or several torrent clients (with badges showing what's already in them), an on-page Filters panel (categories, keywords and regular expressions, resolution, codec, release group, duplicates and more), Quick Search, keyboard shortcuts, user and keyword monitoring with a sidebar of new uploads, settings Export/Import and Cloud Sync through your own WebDAV storage, optional metadata from AnimeTosho, ameNZB, nekoBT, Tsukihime, and SeaDex, and a Similar tab that finds related, recommended, and same-vibe anime. Most options live on a Settings page in the Nyaa navbar; the extension popup holds torrent-client connections, API keys, and the Cloud Sync login.
 
 <p align="right">(<a href="#top">back to top</a>)</p>
 
@@ -95,6 +95,7 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 - Quick Search, Keyword Select, and Keyword Monitor buttons
 - **Show more** under the table to load the next page in place (skips pages fully hidden by filters)
 - Optional **Auto-load** bar above the table: one-click loading until N torrents are visible (max 1000), with rate-limit guardrails
+- Once extra pages are loaded, clicking a column header (size, date, seeders, leechers, downloads, comments) sorts the loaded torrents in place instead of reloading page 1; Ctrl-click still opens Nyaa's own sort
 - Toast notifications with progress tracking for batch operations
 
 **History** (`/history`; enable in Settings → History):
@@ -113,7 +114,11 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 - Hide dead torrents (0 seeders / leechers)
 - Minimum seeders threshold (hide torrents below a seeder count)
 - Category filter: tick several categories at once (ticking a main category includes all of its subcategories) and categories read from the site itself
-- Keyword filtering with independent Block and Require lists (both can be on at once)
+- Keyword filtering with independent Block and Require lists (both can be on at once); wrap an entry in slashes for a regular expression, like `/S0[1-3]E\d+/`
+- Live match counts: each keyword shows how many torrents on the page it matches, and the input tells you what a new entry matches or why a regular expression is invalid
+- Resolution filter (2160p/4K, 1080p, 720p, 480p or lower, not stated) and codec filter (HEVC/x265, AV1, AVC/x264, not stated), read from the title
+- Release group filter: hide listed groups or show only them (regular expressions work here too)
+- Older versions and duplicates: when the same release is on the page more than once (re-uploads, v2, v3, REPACK…), hide the older ones or just mark them with a badge
 - Named filter presets (save, apply, rename, replace, remove, reorder)
 - File size filter with a min/max range slider and unit selectors
 - Completed-downloads threshold (greater than, equal to, or less than)
@@ -151,27 +156,44 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 
 **Torrent client integration:**
 
-- Send torrents to **qBittorrent**, **Transmission**, or **Deluge**
-- qBittorrent categories and tags, with defaults or a prompt on each send
+- Send torrents to **qBittorrent** (including 5.x), **Transmission**, or **Deluge**
+- Up to 10 **client profiles** (for example a home NAS and a seedbox), each with its own address, login and send options; send to the default ones or tick which clients to use in the Send dialog
+- Per-client send options: send here by default, save path, add paused, send the `.torrent` file instead of the magnet link, and for qBittorrent sequential download, first and last pieces first, and naming torrents with their Nyaa title
+- qBittorrent categories and tags, Transmission labels (4.0+) and Deluge labels (Label plugin), set per client, with defaults or a prompt on each send
+- The Send dialog can also rename the torrent in qBittorrent and set a one-off save path, add-paused or sequential choice
+- Optional **client status badges** on torrent rows and view pages ("Downloading 45%", "Seeding", "Paused"…); click a badge to pause, resume, open the client, or remove the torrent (files are kept)
 - Batch Send Selected / Send All from the list toolbar
+- Deluge's Web UI is connected to its daemon automatically, and logins are reused for a minute so batch sends are faster
+
+**Keyboard shortcuts:**
+
+- Move through the torrent list with **J** / **K**, tick with **X**, and copy (**C**), send (**S**) or download (**D**) the highlighted torrent, or the selected ones when nothing is highlighted
+- Select all (**A**), invert (**I**), open the torrent (**O**, or **Shift+O** for a background tab), next/previous page (**N** / **P**), Quick Search (**Q**), focus the search box (**/**)
+- **M** opens the Monitored sidebar, where the same keys act on its uploads; **Shift+M** monitors the current user or search
+- Every key can be changed or switched off one by one in Settings → Keyboard Shortcuts
 
 **Highlights:**
 
-- Color torrent-list rows when the name contains a custom keyword or phrase
-- Per-keyword color picker in Settings
+- Color torrent-list rows when the name contains a custom keyword or phrase, or a `/regular expression/`
+- Per-keyword color picker in Settings, with a check for invalid regular expressions and a box to test any title against your keywords
 - Optional toggle to keep SeaDex colors on top when both apply
 
 **Monitoring:**
 
-- Monitor uploaders from their user page
-- Monitor keywords from the list toolbar or Settings
-- Sidebar notifications on the left edge when new matching torrents appear
+- Monitor uploaders from their user page, and keywords or whole searches from the list toolbar or Settings
+- Keyword monitors can be limited to a site (Nyaa or Sukebei), category, filter (no remakes / trusted only) and uploader
+- New uploads are listed one by one in the **Monitored** sidebar on the left edge, with copy, send, download and dismiss buttons, plus send all / open all / dismiss per monitor
+- Monitors can rename, mute (1 hour to forever), reorder, apply your Filters panel rules (held-back torrents are listed with the reason), and automatically send new matches to a chosen client
+- Checks run in the background while you browse, using Nyaa's RSS feeds, at an interval you choose (5 minutes to 3 hours, or only on **Check now**); all tabs share one schedule
+- What each browser has seen stays on that device, so synced browsers never overwrite each other's new uploads or dismissals
 
 **Settings and changelog:**
 
-- Dedicated **Settings** page at `/settings` (also in the Nyaa navbar), with a search box to jump to any option
+- Dedicated **Settings** page at `/settings` (also in the Nyaa navbar), with a search box to jump to any option and a sidebar grouped into General, Browsing, Monitoring & History, Torrent clients, Other sites and Your data (a **Section** menu on narrow screens)
 - **History** page at `/history` (navbar link appears after you enable History in Settings)
-- Extension popup for torrent-client URL/credentials and API keys
+- Settings, History and Changelog also work on mirrors that don't serve Nyaa's own 404 page
+- Extension popup for torrent-client profiles and API keys
+- **Privacy** section in Settings and a full [privacy policy](PRIVACY.md): no analytics, no accounts, no servers of ours
 - Changelog page at `/changelog` with a dismissible What’s New popup
 - Toggles sync across devices; API keys, credentials, and monitoring lists stay in local storage
 
@@ -239,7 +261,7 @@ Firefox:
 3. Use **Copy** / **All** to copy selected or all visible magnet links
 4. Use **Download** / **All** to download selected or all visible `.torrent` files
 5. Use **Send** / **All** to send selected or all visible torrents to your configured client
-6. Use **Keywords** and enter a keyword to check matching torrents on the current page
+6. Use **Keywords** and enter a keyword (or a `/regular expression/`) to check matching torrents on the current page
 7. Use Invert / Clear and the selection counter as needed
 8. Use per-row magnet and Send buttons for a single torrent
 9. Use **Auto-load** above the table to keep fetching until N torrents are visible, or **Show more** under the table to append the next page
@@ -251,7 +273,8 @@ Firefox:
 - Open the **Filters** panel above the table
 - Hide dead torrents (0 seeders / leechers)
 - Require a minimum seeder count
-- Block keywords from a custom list (hide matching titles) and/or require keywords (show only titles that contain at least one)
+- Block keywords from a custom list (hide matching titles) and/or require keywords (show only titles that contain at least one); wrap an entry in slashes for a regular expression, and check the count beside each entry to see how many torrents it matches
+- Pick resolutions and codecs to show, hide or allow only certain release groups, and hide (or just mark) older versions and duplicate uploads
 - Turn on **Filter by category** and tick the categories to show; the current page's category is shown without changing your saved selection
 - Save the current combination as a named preset; apply, rename, replace, remove, or reorder presets at the bottom of the panel
 - Set a file-size range with the min/max slider
@@ -282,22 +305,31 @@ Firefox:
 
 **Send to torrent client:**
 
-1. Open the extension popup → **Torrent Client**
-2. Choose qBittorrent, Transmission, or Deluge, enter the WebUI URL, and optional credentials
+1. Open the extension popup → **Torrent Client** (or Settings → **Torrent Clients** → Add)
+2. Choose qBittorrent, Transmission, or Deluge, give the profile a name, enter the WebUI URL, and optional credentials. Use **+ New** to add more clients
 3. For qBittorrent, disable CSRF protection in the WebUI (Options → Web UI)
-4. Click **Test Connection**, then **Save**. The first test asks the browser for permission to that host only
+4. Click **Test Connection**, then **Save**. The first test asks the browser for permission to that host only, and that prompt can only be shown from the popup
 5. Enable **Show Send to Client button** on the Settings page if the Send buttons are hidden
-6. For qBittorrent, manage categories/tags and “Prompt on Send” on the Settings page
+6. On the Settings page, set each client's send options (default client, save path, add paused and so on), qBittorrent categories/tags, Transmission and Deluge labels, and “Prompt on Send”
+7. Turn on **Show client status on torrents** under Settings → Torrent Clients to see which torrents are already in your clients
+
+**Keyboard shortcuts:**
+
+- On the torrent list press **J** / **K** to highlight a torrent, then **C**, **S**, **D** or **O** to copy, send, download or open it
+- Press **M** to open the Monitored sidebar and work through new uploads with the same keys (**X** dismisses one)
+- Change or switch off any key in Settings → **Keyboard Shortcuts**: click a key, press the new one, Backspace to clear, Escape to cancel
 
 **Monitoring:**
 
 - On a user page, click **Monitor** to track that uploader
-- Use **Keyword Monitor** on the torrent list, or add keywords on the Settings page
-- New matches appear in the sidebar on the left edge of the screen
+- Search on Nyaa and click **Keyword Monitor** to monitor that search (with its category, filter and uploader), or add users and searches on the Settings page
+- New uploads appear in the **Monitored** sidebar on the left edge of the screen; copy, send, download or dismiss them there
+- In Settings → **Monitoring**, choose how often to check, press **Check now**, and use **Edit** on a monitor to rename, mute, apply your filters or send new matches to a client automatically
 
 **Highlights:**
 
-- Open Settings → **Highlights**, add a keyword or phrase, and pick a color
+- Open Settings → **Highlights**, add a keyword, phrase or `/regular expression/`, and pick a color
+- Paste a title into **Try it on a torrent title** to see whether the keyword you're typing matches it and which saved keyword highlights it
 - Matching torrent names in list tables are tinted with that color
 - Enable **Prioritize SeaDex highlights** if SeaDex colors should win when both apply
 
@@ -347,7 +379,7 @@ _Interface:_
 
 _Filters:_
 
-- **Show filter notifications**: toast when torrents are hidden. Active filters themselves (dead torrents, minimum seeders, categories, blocked/required keywords, file size, completed downloads, upload date, and history) and presets are set in the on-page Filters panel
+- **Show filter notifications**: toast when torrents are hidden. Active filters themselves (dead torrents, minimum seeders, categories, blocked/required keywords, resolution, codec, release groups, older versions and duplicates, file size, completed downloads, upload date, and history) and presets are set in the on-page Filters panel
 - **Auto-load more results**: turn on Auto-load above the torrent table and keep fetching until the visible-count target
 - **Show more until N visible**: keep auto-loading until this many torrents remain visible (max 1000; 0 = one extra page at a time)
 
@@ -366,7 +398,13 @@ _Torrent view page:_
 
 _Monitoring:_
 
-- Manage monitored users and keywords
+- **Check for new uploads**: every 5, 10, 15 or 30 minutes, every hour or 3 hours, or only when you press **Check now**
+- Add users (by name or user page link) and keyword searches with site, category, filter and uploader
+- Per monitor: **Edit** (name, search, mute, apply Filters panel rules, send new matches to a client automatically), reorder, and **Unmonitor**
+
+_Keyboard Shortcuts:_
+
+- **Enable keyboard shortcuts**, then change, clear or switch off each shortcut on its own, with **Reset to defaults**
 
 _AnimeTosho:_
 
@@ -404,14 +442,24 @@ _Additional features:_
 
 _Highlights:_
 
-- Add keywords or phrases with a color picker; matching torrent names in list tables are tinted with that color
+- Add keywords, phrases or `/regular expressions/` with a color picker; matching torrent names in list tables are tinted with that color (the longest matching keyword wins)
+- **Try it on a torrent title** to test your keywords
 - **Prioritize SeaDex highlights**: when a torrent matches both SeaDex and a custom keyword, keep the SeaDex color
 
-_qBittorrent (when that client is selected):_
+_Torrent Clients:_
 
-- Default category and tags
-- Manage/sync categories and tags
-- **Prompt on Send** to pick category/tags each time
+- Add, edit, delete and **Test all** client profiles
+- **Ask which client on Send**: with more than one client, tick which ones to send to (off sends to the default clients)
+- **Show client status on torrents**, with how often the badges refresh (off, 15 seconds, 1 minute or 5 minutes)
+
+_qBittorrent, Transmission and Deluge (shown when you've added that client):_
+
+- Pick which client to change when you have more than one, and copy lists between them
+- Send options per client: send here by default, save path, add paused, send the .torrent file, and for qBittorrent sequential download, first and last pieces first and Nyaa titles as names
+- qBittorrent: default category and tags, manage/sync categories and tags
+- Transmission (4.0+): default labels, manage/sync labels
+- Deluge (Label plugin): default label, manage/sync labels
+- **Prompt on Send** to pick them each time
 
 _Cloud Sync:_
 
@@ -430,11 +478,15 @@ _Backup & Reset:_
 - **Export settings** and **Import settings** (JSON), with **Include credentials** and **Include history** toggles
 - **Reset settings** to defaults, with a confirmation dialog
 
+_Privacy:_
+
+- What the extension stores, which sites it talks to, and a link to the full [privacy policy](PRIVACY.md)
+
 ![Extension Popup Preview][popup-preview]
 
 **Extension popup:**
 
-- **Torrent Client**: client type, URL, credentials, Test Connection / Save
+- **Torrent Client**: client profiles (+ New / Delete), profile name, client type, URL, credentials, Test Connection / Save
 - **ameNZB API key** (from [amenzb.moe/profile](https://amenzb.moe/profile))
 - **TMDB API key** for optional Quick Search autocomplete and Similar recommendations (from [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api))
 - **Cloud Sync (WebDAV)**: username and app password, **Connect** (asks the browser for access to that server only), and Clear
@@ -447,6 +499,7 @@ _Backup & Reset:_
 - nyaa.land
 - nyaa.digital
 - ny.iss.one
+- nyaa.media
 
 Look for the green "On" badge in your browser toolbar to confirm the extension is active for the current site.
 

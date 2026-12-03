@@ -1,5 +1,6 @@
 import { loadStoredPreferences } from "../../../shared/prefs.js";
 import { getTitleFromRow, isNyaaTorrentDataRow } from "../../internal.js";
+import { compileKeywordMatcher } from "../../core/release.js";
 
 // ── Custom keyword row highlighting ─────────────────────────────────────────
 
@@ -34,14 +35,19 @@ export function getHighlightRules(prefs) {
     .filter(Boolean);
 }
 
+// Keywords written as /pattern/ are regular expressions. With several
+// matches the longest keyword (or pattern) wins.
 export function findMatchingHighlightRule(title, rules) {
   if (!title || !rules.length) return null;
-  const lower = title.toLowerCase();
   let best = null;
+  let bestWeight = -1;
   for (const rule of rules) {
-    const kw = rule.keyword.toLowerCase();
-    if (!kw || !lower.includes(kw)) continue;
-    if (!best || kw.length > best.keyword.length) best = rule;
+    const matcher = compileKeywordMatcher(rule.keyword);
+    if (!matcher.test(title)) continue;
+    if (matcher.weight > bestWeight) {
+      best = rule;
+      bestWeight = matcher.weight;
+    }
   }
   return best;
 }

@@ -5,6 +5,7 @@ import { initMessaging } from "./core/messaging.js";
 import { showNotification } from "./core/notifications.js";
 import { observeTableChanges } from "./core/observer.js";
 import { isRssOrXmlPage } from "./core/page.js";
+import { ensureNyaaPageShell } from "./core/page-shell.js";
 import { dispatchFeatureHook, setFeatures } from "./core/registry.js";
 import { features } from "./features/index.js";
 
@@ -18,6 +19,7 @@ if (!isRssOrXmlPage()) {
 
   async function initializeExtension(isInitialLoad = false) {
     ctx.isInitialLoad = isInitialLoad;
+    if (isInitialLoad) await ensureNyaaPageShell();
     await dispatchFeatureHook("init", (feature) => feature.init?.(ctx));
     try {
       enhanceTorrentDescriptionPanel();

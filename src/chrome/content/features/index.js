@@ -24,10 +24,7 @@ import {
   syncFiltersPanelUI,
 } from "./filters/index.js";
 import { applyKeywordHighlights, initializeKeywordHighlights } from "./highlights/index.js";
-import {
-  addMonitorButton,
-  checkMonitoredUsers,
-} from "./monitoring/index.js";
+import { addMonitorButton, initMonitoring } from "./monitoring/index.js";
 import {
   addNekoBTToViewPage,
   removeNekoBTRow,
@@ -39,6 +36,9 @@ import {
 } from "./quick-search/index.js";
 import { initializeSeaDex, removeSeaDexHighlights } from "./seadex/index.js";
 import { addSendButtonToViewPage } from "./send-to-client/index.js";
+import { initClientStatus, refreshClientStatus, renderClientStatus } from "./client-status/index.js";
+import { initKeyboardShortcuts, refreshKeyboardShortcuts } from "./keyboard-shortcuts/index.js";
+import { initLoadedRowSorting, updateSortHeaderHints } from "./sort-loaded/index.js";
 import {
   mutationsIncludeNonLinkActionChanges,
   updateAllTorrentListLinkActions,
@@ -86,7 +86,20 @@ import {
   toggleComments,
 } from "./view-page/index.js";
 
+const QUALITY_FILTER_SETTINGS = [
+  "resolutionFilterEnabled",
+  "resolutionFilterValues",
+  "codecFilterEnabled",
+  "codecFilterValues",
+  "releaseGroupFilterEnabled",
+  "releaseGroupFilterMode",
+  "releaseGroupFilterGroups",
+  "duplicateFilterEnabled",
+  "duplicateFilterMode",
+];
+
 const FILTER_PANEL_SETTINGS = [
+  ...QUALITY_FILTER_SETTINGS,
   "categoryFilterEnabled",
   "categoryFilterNyaa",
   "categoryFilterSukebei",
@@ -147,7 +160,8 @@ export const features = [
         setting === "uploadDateFilterFrom" ||
         setting === "uploadDateFilterTo" ||
         setting === "historyHideFilterEnabled" ||
-        setting === "historyHideActions"
+        setting === "historyHideActions" ||
+        QUALITY_FILTER_SETTINGS.includes(setting)
       ) {
         await applyAllTorrentFilters({
           notify: setting !== "fileSizeMinBytes",
@@ -437,6 +451,46 @@ export const features = [
     },
   },
   {
+    id: "clientStatus",
+    async afterObserver() {
+      await initClientStatus();
+    },
+    onTableMutated() {
+      renderClientStatus();
+    },
+    async onSettingChanged(setting) {
+      if (setting === "showClientStatus" || setting === "clientStatusRefreshSeconds") {
+        await refreshClientStatus();
+      }
+    },
+  },
+  {
+    id: "sortLoaded",
+    afterObserver() {
+      if (!document.querySelector("table.torrent-list")) return;
+      initLoadedRowSorting();
+      updateSortHeaderHints();
+    },
+    onTableMutated() {
+      updateSortHeaderHints();
+    },
+  },
+  {
+    id: "keyboardShortcuts",
+    async afterObserver() {
+      await initKeyboardShortcuts();
+    },
+    async onSettingChanged(setting) {
+      if (
+        setting === "keyboardShortcuts" ||
+        setting === "keyboardShortcutsEnabled" ||
+        setting === "keyboardShortcutsOff"
+      ) {
+        await refreshKeyboardShortcuts();
+      }
+    },
+  },
+  {
     id: "changelog",
     init() {
       showChangelog();
@@ -534,14 +588,6 @@ export const features = [
       handleSettingsPage();
       addSettingsNavItem();
     },
-    onSettingChanged(setting, value) {
-      if (setting === "torrentClient") {
-        if (window.location.pathname === "/settings") {
-          const qbtSection = document.getElementById("ne-settings-qbt");
-          if (qbtSection) qbtSection.hidden = value !== "qbittorrent";
-        }
-      }
-    },
   },
   {
     id: "scrollToTop",
@@ -571,7 +617,7 @@ export const features = [
     id: "monitoring",
     afterObserver() {
       addMonitorButton();
-      checkMonitoredUsers();
+      initMonitoring();
     },
     onSettingChanged(setting, value) {
       if (setting === "showMonitorButtons") {

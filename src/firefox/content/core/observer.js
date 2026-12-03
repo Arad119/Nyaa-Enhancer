@@ -13,6 +13,8 @@ const EXTENSION_UI_SELECTOR = [
   ".link-action-at",
   ".torrent-link-actions",
   ".seadex-link",
+  ".ne-client-status",
+  ".ne-dup-badge",
   ".magnet-notification-container",
   ".magnet-notification",
   ".button-container",

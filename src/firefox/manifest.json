@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Nyaa Enhancer",
-  "version": "1.16.0",
-  "description": "Enhances Nyaa with batch magnet copying, torrent file downloading, and customizable filename options.",
+  "version": "1.17.0",
+  "description": "Upgrades Nyaa with smart filters, batch downloads, one-click sending to qBittorrent, Transmission or Deluge, and upload monitors.",
   "background": {
     "scripts": ["background/index.js"],
     "type": "module"
@@ -19,6 +19,7 @@
     "*://*.nyaa.land/*",
     "*://*.nyaa.digital/*",
     "*://*.ny.iss.one/*",
+    "*://*.nyaa.media/*",
     "*://*.animetosho.net/*",
     "*://*.amenzb.moe/*",
     "*://*.nekobt.to/*",
@@ -43,7 +44,8 @@
         "*://*.nyaa.ink/*",
         "*://*.nyaa.land/*",
         "*://*.nyaa.digital/*",
-        "*://*.ny.iss.one/*"
+        "*://*.ny.iss.one/*",
+        "*://*.nyaa.media/*"
       ],
       "css": [
         "content/styles/base.css",
@@ -59,7 +61,9 @@
         "content/styles/similar.css",
         "content/styles/settings.css",
         "content/styles/history.css",
-        "content/styles/scroll-to-top.css"
+        "content/styles/scroll-to-top.css",
+        "content/styles/monitoring.css",
+        "content/styles/keyboard-shortcuts.css"
       ],
       "js": ["assets/jszip.min.js"]
     },
@@ -70,7 +74,8 @@
         "*://*.nyaa.ink/*",
         "*://*.nyaa.land/*",
         "*://*.nyaa.digital/*",
-        "*://*.ny.iss.one/*"
+        "*://*.ny.iss.one/*",
+        "*://*.nyaa.media/*"
       ],
       "js": ["content/loader.js"]
     }
@@ -90,7 +95,8 @@
         "*://*.nyaa.ink/*",
         "*://*.nyaa.land/*",
         "*://*.nyaa.digital/*",
-        "*://*.ny.iss.one/*"
+        "*://*.ny.iss.one/*",
+        "*://*.nyaa.media/*"
       ]
     }
   ],

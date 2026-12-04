@@ -728,31 +728,37 @@ export function normalizeSavePathList(raw, extraPath = "") {
 // serialized item (including its key) fits within storage.sync's 8192-byte limit.
 export function normalizeSendSavePathProfiles(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const out = {};
+  const entries = [];
   for (const [id, entry] of Object.entries(raw)) {
     if (!/^[\w-]{1,40}$/.test(id) || !entry || typeof entry !== "object" || Array.isArray(entry)) {
       continue;
     }
     const last = typeof entry.last === "string" ? entry.last.trim().slice(0, 512) : "";
     const history = normalizeSavePathList(entry.history, last);
-    if (last || history.length) out[id] = { last, history };
+    if (last || history.length) entries.push([id, { last, history }]);
   }
   const encoder = new TextEncoder();
   const keyBytes = encoder.encode("sendSavePathProfiles").length;
-  while (keyBytes + encoder.encode(JSON.stringify(out)).length > SEND_SAVE_PATH_SYNC_MAX_BYTES) {
-    let longestId = null;
+  while (
+    keyBytes + encoder.encode(JSON.stringify(Object.fromEntries(entries))).length >
+    SEND_SAVE_PATH_SYNC_MAX_BYTES
+  ) {
+    let longestIndex = -1;
     let longestLen = 0;
-    for (const [id, entry] of Object.entries(out)) {
+    entries.forEach(([, entry], idx) => {
       if (entry.history.length > longestLen) {
         longestLen = entry.history.length;
-        longestId = id;
+        longestIndex = idx;
       }
+    });
+    if (longestIndex === -1 || longestLen === 0) break;
+    const [, longestEntry] = entries.at(longestIndex);
+    longestEntry.history.pop();
+    if (!longestEntry.last && !longestEntry.history.length) {
+      entries.splice(longestIndex, 1);
     }
-    if (!longestId || longestLen === 0) break;
-    out[longestId].history.pop();
-    if (!out[longestId].last && !out[longestId].history.length) delete out[longestId];
   }
-  return out;
+  return Object.fromEntries(entries);
 }
 
 // Monitored entries are rendered and fetched by URL, so imported ones are

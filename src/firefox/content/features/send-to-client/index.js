@@ -483,6 +483,9 @@ export function invokeQbtModalCancel() {
 function updateProfileSavePaths(existing, chosenProfiles, usedPath) {
   const next = normalizeSendSavePathProfiles(existing);
   const cleaned = typeof usedPath === "string" ? usedPath.trim().slice(0, 512) : "";
+  // When sending to multiple clients with no shared override, keep each
+  // profile's own remembered path untouched.
+  if (chosenProfiles.length > 1 && !cleaned) return next;
   for (const profile of chosenProfiles) {
     const prev = next[profile.id] || { last: "", history: [] };
     next[profile.id] = {
@@ -698,19 +701,25 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
   let visiblePaths = [];
   let currentPathFilter = "";
   let suppressNextFocusOpen = false;
-  let transmissionLookupSeq = 0;
-  const transmissionDirCache = new Map();
+  let clientLookupSeq = 0;
+  const clientDirCache = new Map();
 
   const getProfileSaveEntry = (profileId) =>
     (profileId && savePathProfiles[profileId]) || { last: "", history: [] };
 
-  const maybeFillFromTransmission = (profile, seq) => {
-    if (!profile || profile.client !== "transmission" || !profile.url) return;
+  const maybeFillFromClient = (profile, seq) => {
+    if (
+      !profile ||
+      !profile.url ||
+      (profile.client !== "transmission" && profile.client !== "qbittorrent")
+    ) {
+      return;
+    }
     if (savePathInput.dataset.touched || savePathInput.value.trim()) return;
     const profileId = profile.id;
 
-    if (transmissionDirCache.has(profileId)) {
-      const cachedDir = transmissionDirCache.get(profileId);
+    if (clientDirCache.has(profileId)) {
+      const cachedDir = clientDirCache.get(profileId);
       if (cachedDir && !savePathInput.dataset.touched && !savePathInput.value.trim()) {
         savePathInput.value = cachedDir;
         savePathHistory = normalizeSavePathList(savePathHistory, cachedDir);
@@ -722,7 +731,7 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
     browser.runtime
       .sendMessage({
         type: "testConnection",
-        client: "transmission",
+        client: profile.client,
         url: profile.url,
         username: profile.username || "",
         password: getTorrentProfilePassword(prefs, profileId),
@@ -732,10 +741,10 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
           result?.ok && typeof result.downloadDir === "string"
             ? result.downloadDir.trim()
             : "";
-        if (result?.ok) transmissionDirCache.set(profileId, dir);
+        if (result?.ok) clientDirCache.set(profileId, dir);
         if (
           !dir ||
-          seq !== transmissionLookupSeq ||
+          seq !== clientLookupSeq ||
           !modal.isConnected ||
           savePathInput.dataset.touched ||
           savePathInput.value.trim() ||
@@ -978,21 +987,34 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
     if (renameInput && !renameInput.dataset.touched) {
       renameInput.value = qbtChosen.some((p) => p.useNyaaName) ? singleTitle : "";
     }
-    const primaryProfile = chosen[0] || null;
     const prevProfileId = activeSavePathProfileId;
-    activeSavePathProfileId = primaryProfile?.id || "";
-    const profileEntry = getProfileSaveEntry(activeSavePathProfileId);
-    const fallbackPath = profileEntry.last || primaryProfile?.savePath?.trim() || "";
-    savePathHistory = normalizeSavePathList(profileEntry.history, fallbackPath);
-    updateToggleState();
-    if (prevProfileId !== activeSavePathProfileId && !savePathList.hidden) {
-      renderPathList({ filter: "" });
-    }
-    if (!savePathInput.dataset.touched) {
-      const seq = ++transmissionLookupSeq;
-      savePathInput.value = fallbackPath;
-      if (!fallbackPath) {
-        maybeFillFromTransmission(primaryProfile, seq);
+    if (chosen.length === 1) {
+      const singleProfile = chosen[0];
+      activeSavePathProfileId = singleProfile.id;
+      const profileEntry = getProfileSaveEntry(activeSavePathProfileId);
+      const fallbackPath = profileEntry.last || singleProfile.savePath?.trim() || "";
+      savePathHistory = normalizeSavePathList(profileEntry.history, fallbackPath);
+      updateToggleState();
+      if (prevProfileId !== activeSavePathProfileId && !savePathList.hidden) {
+        renderPathList({ filter: "" });
+      }
+      if (!savePathInput.dataset.touched) {
+        const seq = ++clientLookupSeq;
+        savePathInput.value = fallbackPath;
+        if (!fallbackPath) {
+          maybeFillFromClient(singleProfile, seq);
+        }
+      }
+    } else {
+      // Multiple (or zero) clients selected: fall back to each client's own
+      // configured save path unless the user explicitly types a shared path.
+      activeSavePathProfileId = "";
+      savePathHistory = [];
+      closePathList();
+      updateToggleState();
+      if (!savePathInput.dataset.touched) {
+        ++clientLookupSeq;
+        savePathInput.value = "";
       }
     }
     confirmBtn.disabled = chosen.length === 0;

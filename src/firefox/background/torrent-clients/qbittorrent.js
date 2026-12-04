@@ -44,7 +44,21 @@ export async function testQbt(baseUrl, username, password) {
   });
   const body = (await resp.text()).trim();
   if (resp.ok) {
-    if (isValidQbtVersion(body)) return { ok: true, version: body };
+    if (isValidQbtVersion(body)) {
+      let downloadDir = "";
+      try {
+        const pathResp = await fetch(`${baseUrl}/api/v2/app/defaultSavePath`, {
+          credentials: "include",
+        });
+        if (pathResp.ok) {
+          const raw = (await pathResp.text()).trim();
+          if (raw && !raw.startsWith("<")) downloadDir = raw;
+        }
+      } catch {
+        /* default save path is optional */
+      }
+      return { ok: true, version: body, downloadDir };
+    }
     const detected = detectClientFromBody(
       body,
       resp.headers.get("content-type"),

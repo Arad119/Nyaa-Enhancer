@@ -66,7 +66,20 @@ export async function testDeluge(baseUrl, password) {
     return { ok: false, error: "connection_failed" };
   }
   if (isDelugeRpcResponse(data)) {
-    if (data.result === true) return ensureDelugeDaemon(baseUrl);
+    if (data.result === true) {
+      const daemon = await ensureDelugeDaemon(baseUrl);
+      if (!daemon.ok) return daemon;
+      let downloadDir = "";
+      try {
+        const cfg = await delugeCall(baseUrl, "core.get_config_value", ["download_location"], 55);
+        if (cfg.ok && typeof cfg.result === "string") {
+          downloadDir = cfg.result.trim();
+        }
+      } catch {
+        /* default download_location is optional */
+      }
+      return { ok: true, downloadDir };
+    }
     if (data.error) return { ok: false, error: "connection_failed" };
     return { ok: false, error: "auth_failed" };
   }

@@ -708,13 +708,7 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
     (profileId && savePathProfiles[profileId]) || { last: "", history: [] };
 
   const maybeFillFromClient = (profile, seq) => {
-    if (
-      !profile ||
-      !profile.url ||
-      (profile.client !== "transmission" && profile.client !== "qbittorrent")
-    ) {
-      return;
-    }
+    if (!profile || !profile.url) return;
     if (savePathInput.dataset.touched || savePathInput.value.trim()) return;
     const profileId = profile.id;
 
@@ -733,7 +727,7 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
         type: "testConnection",
         client: profile.client,
         url: profile.url,
-        username: profile.username || "",
+        username: profile.client === "deluge" ? "" : profile.username || "",
         password: getTorrentProfilePassword(prefs, profileId),
       })
       .then((result) => {

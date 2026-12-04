@@ -171,6 +171,8 @@ export const PREF_DEFAULTS = {
   torrentClientPasswords: {},
   torrentClientPromptProfiles: true,
   torrentClientLastProfiles: [],
+  sendLastSavePath: "",
+  sendSavePathHistory: [],
   qbtProfileLists: {},
   clientLabelLists: {},
   transmissionPromptOnSend: true,
@@ -748,6 +750,17 @@ const PREF_IMPORT_SANITIZERS = {
       }),
   torrentClientProfiles: (list) => normalizeTorrentProfiles(list),
   torrentClientPasswords: (value) => normalizeTorrentPasswords(value),
+  sendLastSavePath: (value) =>
+    typeof value === "string" ? value.trim().slice(0, 512) : "",
+  sendSavePathHistory: (list) => {
+    const out = [];
+    for (const item of Array.isArray(list) ? list : []) {
+      const cleaned = typeof item === "string" ? item.trim().slice(0, 512) : "";
+      if (cleaned && !out.includes(cleaned)) out.push(cleaned);
+      if (out.length >= 40) break;
+    }
+    return out;
+  },
   qbtProfileLists: (value) => normalizeQbtProfileLists(value),
   clientLabelLists: (value) => normalizeClientLabelLists(value),
   keyboardShortcutsOff: (list) => list.filter((id) => /^[a-zA-Z]{1,32}$/.test(id)),

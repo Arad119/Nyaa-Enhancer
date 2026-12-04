@@ -371,10 +371,16 @@ export function resolveSendPlan(prefs, torrents) {
             lastLabels: chosen,
           });
         }
+        const savePathHistory = updateSavePathHistory(
+          prefs.sendSavePathHistory,
+          plan.savePath || "",
+        );
         savePreferences({
           torrentClientLastProfiles: plan.profiles.map((p) => p.id),
           qbtProfileLists: lists,
           clientLabelLists: labelLists,
+          sendLastSavePath: plan.savePath || "",
+          sendSavePathHistory: savePathHistory,
         });
         resolve({ ...plan, cancelled: false });
       },
@@ -467,6 +473,27 @@ export function invokeQbtModalCancel() {
   const cancelCb = qbtModalOnCancel;
   qbtModalOnCancel = null;
   if (typeof cancelCb === "function") cancelCb();
+}
+
+const SEND_SAVE_PATH_HISTORY_MAX = 40;
+
+function normalizeSavePathHistory(raw, extraPath = "") {
+  const out = [];
+  const push = (val) => {
+    const cleaned = typeof val === "string" ? val.trim().slice(0, 512) : "";
+    if (cleaned && !out.includes(cleaned)) out.push(cleaned);
+  };
+  if (extraPath) push(extraPath);
+  for (const item of Array.isArray(raw) ? raw : []) {
+    push(item);
+    if (out.length >= SEND_SAVE_PATH_HISTORY_MAX) break;
+  }
+  return out.slice(0, SEND_SAVE_PATH_HISTORY_MAX);
+}
+
+function updateSavePathHistory(existing, usedPath) {
+  const cleaned = typeof usedPath === "string" ? usedPath.trim().slice(0, 512) : "";
+  return normalizeSavePathHistory(existing, cleaned);
 }
 
 function initialProfileSelection(prefs, profiles) {
@@ -615,8 +642,14 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
           : ""
       }
       <div class="qbt-modal-field">
-        <label class="qbt-modal-label" for="neSendSavePath">Save path <span class="qbt-modal-label-note">(optional, for this send only)</span></label>
-        <input type="text" id="neSendSavePath" class="qbt-modal-input" placeholder="Each client's own save path" autocomplete="off" spellcheck="false" />
+        <label class="qbt-modal-label" for="neSendSavePath">Save path <span class="qbt-modal-label-note">(optional)</span></label>
+        <div class="ne-path-combobox" id="neSendSavePathCombo">
+          <div class="ne-path-combobox__control">
+            <input type="text" id="neSendSavePath" class="qbt-modal-input ne-path-combobox__input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="neSendSavePathList" placeholder="Each client's own save path" autocomplete="off" spellcheck="false" />
+            <button type="button" class="ne-path-combobox__toggle" id="neSendSavePathToggle" aria-label="Show previous save paths" title="Previous save paths"><i class="fa fa-chevron-down" aria-hidden="true"></i></button>
+          </div>
+          <ul class="ne-path-combobox__list" id="neSendSavePathList" role="listbox" aria-label="Previous save paths" hidden></ul>
+        </div>
       </div>
       <div class="ne-send-overrides">
         <div class="qbt-modal-field">
@@ -637,7 +670,7 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
         </div>
       </div>
       <div class="qbt-modal-hint">
-        Your clients, categories, tags and labels are remembered for next time.
+        Your clients, categories, tags, labels and save path are remembered for next time.
       </div>
     </div>
     <div class="qbt-modal-footer">
@@ -655,6 +688,226 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
   const confirmBtn = modal.querySelector("#qbtModalConfirmBtn");
   const renameField = modal.querySelector("#neSendRenameField");
   const renameInput = modal.querySelector("#neSendRename");
+  const savePathCombo = modal.querySelector("#neSendSavePathCombo");
+  const savePathInput = modal.querySelector("#neSendSavePath");
+  const savePathToggle = modal.querySelector("#neSendSavePathToggle");
+  const savePathList = modal.querySelector("#neSendSavePathList");
+
+  const initialLastSavePath =
+    typeof prefs.sendLastSavePath === "string" ? prefs.sendLastSavePath.trim() : "";
+  const initialSelectedProfiles = profiles.filter((p) => selected.has(p.id));
+  const initialProfileSavePath =
+    initialSelectedProfiles.find((p) => p.savePath?.trim())?.savePath?.trim() || "";
+  const initialSavePath = initialLastSavePath || initialProfileSavePath;
+  let savePathHistory = normalizeSavePathHistory(
+    prefs.sendSavePathHistory,
+    initialSavePath,
+  );
+  savePathInput.value = initialSavePath;
+  if (initialLastSavePath) savePathInput.dataset.touched = "1";
+
+  let activePathIndex = -1;
+  let visiblePaths = [];
+  let suppressNextFocusOpen = false;
+  let savePathFetched = false;
+
+  const maybeFillFromTransmission = (chosen) => {
+    if (savePathFetched || savePathInput.dataset.touched || savePathInput.value.trim()) return;
+    const trProfile = chosen.find((p) => p.client === "transmission" && p.url);
+    if (!trProfile) return;
+    savePathFetched = true;
+    browser.runtime
+      .sendMessage({
+        type: "testConnection",
+        client: "transmission",
+        url: trProfile.url,
+        username: trProfile.username || "",
+        password: getTorrentProfilePassword(prefs, trProfile.id),
+      })
+      .then((result) => {
+        const dir = typeof result?.downloadDir === "string" ? result.downloadDir.trim() : "";
+        if (!dir || !modal.isConnected || savePathInput.dataset.touched || savePathInput.value.trim()) {
+          return;
+        }
+        savePathInput.value = dir;
+        savePathHistory = normalizeSavePathHistory(savePathHistory, dir);
+        updateToggleState();
+      })
+      .catch(() => {});
+  };
+
+  const updateToggleState = () => {
+    savePathToggle.disabled = savePathHistory.length === 0;
+  };
+
+  const closePathList = () => {
+    savePathList.hidden = true;
+    savePathInput.setAttribute("aria-expanded", "false");
+    savePathInput.removeAttribute("aria-activedescendant");
+    activePathIndex = -1;
+    savePathCombo.classList.remove("is-open");
+  };
+
+  const setActivePathIndex = (index) => {
+    const items = savePathList.querySelectorAll(".ne-path-combobox__option");
+    items.forEach((el, i) => {
+      const active = i === index;
+      el.classList.toggle("is-active", active);
+      el.setAttribute("aria-selected", active ? "true" : "false");
+      if (active) {
+        savePathInput.setAttribute("aria-activedescendant", el.id);
+        el.scrollIntoView?.({ block: "nearest" });
+      }
+    });
+    activePathIndex = index;
+    if (index < 0) savePathInput.removeAttribute("aria-activedescendant");
+  };
+
+  const renderPathList = ({ filter = "" } = {}) => {
+    const needle = filter.trim().toLowerCase();
+    visiblePaths = needle
+      ? savePathHistory.filter((p) => p.toLowerCase().includes(needle))
+      : [...savePathHistory];
+
+    if (!visiblePaths.length) {
+      closePathList();
+      return;
+    }
+
+    savePathList.textContent = "";
+    visiblePaths.forEach((pathValue, idx) => {
+      const li = document.createElement("li");
+      li.className = "ne-path-combobox__option";
+      li.id = `neSendSavePathOpt-${idx}`;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", "false");
+      if (pathValue === savePathInput.value.trim()) {
+        li.classList.add("is-current");
+      }
+
+      const textBtn = document.createElement("button");
+      textBtn.type = "button";
+      textBtn.className = "ne-path-combobox__text";
+      textBtn.tabIndex = -1;
+      textBtn.textContent = pathValue;
+      textBtn.title = pathValue;
+      textBtn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+      });
+      textBtn.addEventListener("click", () => {
+        savePathInput.value = pathValue;
+        savePathInput.dataset.touched = "1";
+        closePathList();
+        suppressNextFocusOpen = true;
+        savePathInput.focus();
+        savePathInput.setSelectionRange?.(pathValue.length, pathValue.length);
+      });
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "ne-path-combobox__remove";
+      removeBtn.tabIndex = -1;
+      removeBtn.title = "Remove from history";
+      removeBtn.setAttribute("aria-label", `Remove ${pathValue}`);
+      removeBtn.textContent = "×";
+      removeBtn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+      });
+      removeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        savePathHistory = savePathHistory.filter((p) => p !== pathValue);
+        prefs.sendSavePathHistory = savePathHistory;
+        savePreferences({ sendSavePathHistory: savePathHistory });
+        updateToggleState();
+        renderPathList({ filter });
+      });
+
+      li.append(textBtn, removeBtn);
+      savePathList.append(li);
+    });
+
+    activePathIndex = -1;
+    savePathList.hidden = false;
+    savePathInput.setAttribute("aria-expanded", "true");
+    savePathCombo.classList.add("is-open");
+  };
+
+  updateToggleState();
+
+  savePathToggle.addEventListener("click", () => {
+    if (!savePathList.hidden) {
+      closePathList();
+    } else {
+      renderPathList({ filter: "" });
+      savePathInput.focus();
+    }
+  });
+
+  savePathInput.addEventListener("focus", () => {
+    if (suppressNextFocusOpen) {
+      suppressNextFocusOpen = false;
+      return;
+    }
+    if (savePathHistory.length && savePathList.hidden) {
+      renderPathList({ filter: "" });
+    }
+  });
+
+  savePathInput.addEventListener("click", () => {
+    if (savePathHistory.length && savePathList.hidden) {
+      renderPathList({ filter: "" });
+    }
+  });
+
+  savePathInput.addEventListener("input", () => {
+    savePathInput.dataset.touched = "1";
+    if (!savePathHistory.length) return;
+    renderPathList({ filter: savePathInput.value });
+  });
+
+  savePathInput.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      if (!savePathHistory.length) return;
+      e.preventDefault();
+      if (savePathList.hidden) {
+        renderPathList({ filter: "" });
+        if (visiblePaths.length) setActivePathIndex(0);
+      } else if (visiblePaths.length) {
+        setActivePathIndex((activePathIndex + 1) % visiblePaths.length);
+      }
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      if (!savePathHistory.length || savePathList.hidden || !visiblePaths.length) return;
+      e.preventDefault();
+      const next = activePathIndex <= 0 ? visiblePaths.length - 1 : activePathIndex - 1;
+      setActivePathIndex(next);
+      return;
+    }
+    if (e.key === "Enter" && !savePathList.hidden && activePathIndex >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      const chosenPath = visiblePaths[activePathIndex];
+      if (chosenPath) {
+        savePathInput.value = chosenPath;
+        savePathInput.dataset.touched = "1";
+        savePathInput.setSelectionRange?.(chosenPath.length, chosenPath.length);
+      }
+      closePathList();
+      return;
+    }
+    if (e.key === "Escape" && !savePathList.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      closePathList();
+    }
+  });
+
+  modal.addEventListener("mousedown", (e) => {
+    if (!savePathList.hidden && !savePathCombo.contains(e.target)) {
+      closePathList();
+    }
+  });
 
   const selectedProfiles = () => {
     if (!askProfiles) return profiles.filter((p) => selected.has(p.id));
@@ -687,6 +940,14 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
     modal.querySelector("#neSendSequentialField").hidden = !qbtChosen.length;
     if (renameInput && !renameInput.dataset.touched) {
       renameInput.value = qbtChosen.some((p) => p.useNyaaName) ? singleTitle : "";
+    }
+    if (!savePathInput.dataset.touched) {
+      const profilePath = chosen.find((p) => p.savePath?.trim())?.savePath?.trim() || "";
+      if (profilePath) {
+        savePathInput.value = profilePath;
+      } else {
+        maybeFillFromTransmission(chosen);
+      }
     }
     confirmBtn.disabled = chosen.length === 0;
   };

@@ -589,3 +589,136 @@ body.dark .ne-client-menu {
     grid-template-columns: 1fr;
   }
 }
+
+/* Save path combobox (editable input + previous paths listbox) */
+.ne-path-combobox {
+  display: flex;
+  flex-direction: column;
+}
+
+.ne-path-combobox__control {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+.ne-path-combobox__input {
+  padding-right: 34px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.ne-path-combobox__toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-left: 1px solid #3a3a3a;
+  border-radius: 0 4px 4px 0;
+  background: transparent;
+  color: #999;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.ne-path-combobox__toggle:hover:not(:disabled) {
+  background: #333;
+  color: #fff;
+}
+
+.ne-path-combobox__toggle:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ne-path-combobox.is-open .ne-path-combobox__toggle i {
+  transform: rotate(180deg);
+}
+
+.ne-path-combobox__toggle i {
+  transition: transform 0.15s ease;
+}
+
+.ne-path-combobox__list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px;
+  background: #1a1a1a;
+  border: 1px solid #3a3a3a;
+  border-radius: 5px;
+  max-height: 168px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ne-path-combobox__list[hidden] {
+  display: none;
+}
+
+.ne-path-combobox__option {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  transition: background-color 0.12s;
+}
+
+.ne-path-combobox__option:hover,
+.ne-path-combobox__option.is-active {
+  background: rgba(51, 122, 183, 0.22);
+}
+
+.ne-path-combobox__option.is-current .ne-path-combobox__text {
+  color: #9cc4e8;
+}
+
+.ne-path-combobox__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: #ddd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.ne-path-combobox__remove {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #777;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: background-color 0.12s, color 0.12s, opacity 0.12s;
+}
+
+.ne-path-combobox__option:hover .ne-path-combobox__remove,
+.ne-path-combobox__remove:hover {
+  opacity: 1;
+}
+
+.ne-path-combobox__remove:hover {
+  background: rgba(217, 83, 79, 0.22);
+  color: #ff6b6b;
+}

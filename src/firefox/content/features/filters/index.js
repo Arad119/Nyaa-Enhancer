@@ -1,5 +1,5 @@
 import { loadStoredPreferences, savePreferences } from "../../../shared/prefs.js";
-import { failsCompletedDownloadsFilter, getCompletedDownloadsFromRow, getQuickSearchClientFilterOptions, getTitleFromRow, getTorrentIdFromRow, getTorrentInfoHashFromRow, handleSettingChange, isNyaaTorrentDataRow, isNyaaTorrentListPage, shouldHideRowByQuickSearch, showNotification, syncSelectionToVisibleRows, updateTorrentRowLinkActions } from "../../internal.js";
+import { failsCompletedDownloadsFilter, getCompletedDownloadsFromRow, getQuickSearchClientFilterOptions, getTitleFromRow, getTorrentIdFromRow, getTorrentInfoHashFromRow, handleSettingChange, isNyaaTorrentDataRow, isNyaaTorrentListPage, placeTitleCellBadges, shouldHideRowByQuickSearch, showNotification, syncSelectionToVisibleRows, updateTorrentRowLinkActions } from "../../internal.js";
 import {
   HISTORY_ACTION_IDS,
   HISTORY_ACTION_META,
@@ -348,7 +348,8 @@ function setDuplicateBadge(row, reason) {
     reason === "older"
       ? "A newer version of this release is on this page"
       : "The same release was uploaded again; the newest upload is kept";
-  cell.appendChild(badge);
+  // Client status badges sit nearest the comments pill, this one left of them.
+  placeTitleCellBadges(cell, [badge], ".ne-client-status");
 }
 
 export function failsKeywordFilter(prefs, title) {

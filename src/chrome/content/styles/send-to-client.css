@@ -428,12 +428,6 @@ body.dark .ne-client-status--queued {
   font-size: 12px;
 }
 
-table.torrent-list td[colspan="2"] > .ne-client-status {
-  position: relative;
-  float: right;
-  margin-left: 6px;
-}
-
 /* Badges are buttons that open the actions menu */
 button.ne-client-status {
   font-family: inherit;

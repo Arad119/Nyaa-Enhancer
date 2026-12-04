@@ -24,6 +24,21 @@ export function getTitleFromRow(row) {
   return titleLink?.title || titleLink?.textContent || null;
 }
 
+// Badges in a list row's title cell float right, like Nyaa's own comments
+// pill, so a long title is cut off with "..." before it reaches them. Floated
+// elements line up right to left in DOM order, so the badges go in reversed,
+// right after the comments pill and after whatever should sit to their right
+// (rightOf, a selector for earlier badge groups).
+export function placeTitleCellBadges(cell, badges, rightOf = "") {
+  if (!cell || !badges.length) return;
+  const selector = [":scope > a.comments", ...(rightOf ? [`:scope > ${rightOf}`] : [])].join(", ");
+  const anchors = cell.querySelectorAll(selector);
+  const anchor = anchors[anchors.length - 1];
+  const ordered = [...badges].reverse();
+  if (anchor) anchor.after(...ordered);
+  else cell.prepend(...ordered);
+}
+
 export function isNyaaTorrentListPage() {
   const path = window.location.pathname;
   return path === "/" || path === "" || path.startsWith("/user/");

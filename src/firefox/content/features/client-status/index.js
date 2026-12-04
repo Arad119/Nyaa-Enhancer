@@ -4,7 +4,12 @@ import {
   getTorrentProfiles,
 } from "../../../shared/torrent-profiles.js";
 import { showNotification } from "../../core/notifications.js";
-import { getInfoHashFromMagnet, getTorrentInfoHashFromRow, isNyaaTorrentDataRow } from "../../core/rows.js";
+import {
+  getInfoHashFromMagnet,
+  getTorrentInfoHashFromRow,
+  isNyaaTorrentDataRow,
+  placeTitleCellBadges,
+} from "../../core/rows.js";
 import { TORRENTS_SENT_EVENT } from "../send-to-client/index.js";
 
 // Marks torrent rows (and the view page) that are already in one of your
@@ -132,14 +137,8 @@ function setBadges(container, entries, hash) {
     .querySelectorAll(`:scope > .${CLIENT_STATUS_CLASS}`)
     .forEach((badge) => badge.remove());
   const badges = buildBadges(groups, hash);
-  if (!badges.length) return;
-  if (container.matches('td[colspan="2"]')) {
-    const comments = container.querySelector(":scope > a.comments");
-    if (comments) comments.after(...badges);
-    else container.prepend(...badges);
-  } else {
-    container.append(...badges);
-  }
+  if (container.matches('td[colspan="2"]')) placeTitleCellBadges(container, badges);
+  else container.append(...badges);
 }
 
 function viewPageBadgeContainer() {

@@ -1364,6 +1364,17 @@ body:not(.dark) [aria-checked="mixed"] > .ne-filters-panel__cat-check {
   }
 }
 
+/* ── Badges in the title cell of torrent rows ─────────────────────────────── */
+
+/* Floated like Nyaa's comments pill so long titles are cut off before them;
+   placeTitleCellBadges() in core/rows.js puts them in the right order. */
+table.torrent-list td[colspan="2"] > .ne-client-status,
+table.torrent-list td[colspan="2"] > .ne-dup-badge {
+  position: relative;
+  float: right;
+  margin-left: 6px;
+}
+
 /* ── Older version / duplicate badges on torrent rows ─────────────────────── */
 
 .ne-dup-badge {

@@ -110,7 +110,12 @@ async function connectTransmission(baseUrl, username, password) {
   if (first.status === 401) return { ok: false, error: "auth_failed" };
   // Answered straight away, without the 409 handshake.
   if (first.ok && first.data?.result === "success") {
-    return { ok: true, version: first.data.arguments?.version, sessionId: first.sessionId };
+    return {
+      ok: true,
+      version: first.data.arguments?.version,
+      sessionId: first.sessionId,
+      downloadDir: first.data.arguments?.["download-dir"] || "",
+    };
   }
   if (first.detectedClient) return wrongClientResult(first.detectedClient);
   if (!first.sessionId) {
@@ -136,14 +141,21 @@ async function connectTransmission(baseUrl, username, password) {
     return { ok: false, error: "connection_failed" };
   }
   if (data.result === "success") {
-    return { ok: true, version: data.arguments?.version, sessionId: first.sessionId };
+    return {
+      ok: true,
+      version: data.arguments?.version,
+      sessionId: first.sessionId,
+      downloadDir: data.arguments?.["download-dir"] || "",
+    };
   }
   return transmissionJsonFailure(data);
 }
 
 export async function testTransmission(baseUrl, username, password) {
   const result = await connectTransmission(baseUrl, username, password);
-  return result.ok ? { ok: true, version: result.version } : result;
+  return result.ok
+    ? { ok: true, version: result.version, downloadDir: result.downloadDir || "" }
+    : result;
 }
 
 function arrayBufferToBase64(buffer) {

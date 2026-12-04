@@ -160,7 +160,7 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 - Up to 10 **client profiles** (for example a home NAS and a seedbox), each with its own address, login and send options; send to the default ones or tick which clients to use in the Send dialog
 - Per-client send options: send here by default, save path, add paused, send the `.torrent` file instead of the magnet link, and for qBittorrent sequential download, first and last pieces first, and naming torrents with their Nyaa title
 - qBittorrent categories and tags, Transmission labels (4.0+) and Deluge labels (Label plugin), set per client, with defaults or a prompt on each send
-- The Send dialog can also rename the torrent in qBittorrent and set a one-off save path, add-paused or sequential choice
+- The Send dialog can also rename the torrent in qBittorrent, set an add-paused or sequential choice, and pick or edit a **save path** from an editable per-profile history dropdown (remembers the last-used path per client profile in `storage.sync`, falls back to the profile's Save path or the client's default download folder when a single client is selected, and defaults to each client's own path when multiple clients are selected)
 - Optional **client status badges** on torrent rows and view pages ("Downloading 45%", "Seeding", "Paused"…); click a badge to pause, resume, open the client, or remove the torrent (files are kept)
 - Batch Send Selected / Send All from the list toolbar
 - Deluge's Web UI is connected to its daemon automatically, and logins are reused for a minute so batch sends are faster

@@ -171,6 +171,7 @@ export const PREF_DEFAULTS = {
   torrentClientPasswords: {},
   torrentClientPromptProfiles: true,
   torrentClientLastProfiles: [],
+  sendSavePathProfiles: {},
   qbtProfileLists: {},
   clientLabelLists: {},
   transmissionPromptOnSend: true,
@@ -705,6 +706,61 @@ function cleanMonitorCommon(entry) {
   return clean;
 }
 
+const SEND_SAVE_PATH_HISTORY_MAX = 25;
+const SEND_SAVE_PATH_SYNC_MAX_BYTES = 7500;
+
+export function normalizeSavePathList(raw, extraPath = "") {
+  const out = [];
+  const push = (val) => {
+    const cleaned = typeof val === "string" ? val.trim().slice(0, 512) : "";
+    if (cleaned && !out.includes(cleaned)) out.push(cleaned);
+  };
+  if (extraPath) push(extraPath);
+  for (const item of Array.isArray(raw) ? raw : []) {
+    push(item);
+    if (out.length >= SEND_SAVE_PATH_HISTORY_MAX) break;
+  }
+  return out;
+}
+
+// Per-profile save path state: { [profileId]: { last, history } }.
+// Trims oldest history entries from the longest profile list until the
+// serialized item (including its key) fits within storage.sync's 8192-byte limit.
+export function normalizeSendSavePathProfiles(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const entries = [];
+  for (const [id, entry] of Object.entries(raw)) {
+    if (!/^[\w-]{1,40}$/.test(id) || !entry || typeof entry !== "object" || Array.isArray(entry)) {
+      continue;
+    }
+    const last = typeof entry.last === "string" ? entry.last.trim().slice(0, 512) : "";
+    const history = normalizeSavePathList(entry.history, last);
+    if (last || history.length) entries.push([id, { last, history }]);
+  }
+  const encoder = new TextEncoder();
+  const keyBytes = encoder.encode("sendSavePathProfiles").length;
+  while (
+    keyBytes + encoder.encode(JSON.stringify(Object.fromEntries(entries))).length >
+    SEND_SAVE_PATH_SYNC_MAX_BYTES
+  ) {
+    let longestIndex = -1;
+    let longestLen = 0;
+    entries.forEach(([, entry], idx) => {
+      if (entry.history.length > longestLen) {
+        longestLen = entry.history.length;
+        longestIndex = idx;
+      }
+    });
+    if (longestIndex === -1 || longestLen === 0) break;
+    const [, longestEntry] = entries.at(longestIndex);
+    longestEntry.history.pop();
+    if (!longestEntry.last && !longestEntry.history.length) {
+      entries.splice(longestIndex, 1);
+    }
+  }
+  return Object.fromEntries(entries);
+}
+
 // Monitored entries are rendered and fetched by URL, so imported ones are
 // rebuilt from known fields instead of being stored as-is.
 const PREF_IMPORT_SANITIZERS = {
@@ -748,6 +804,7 @@ const PREF_IMPORT_SANITIZERS = {
       }),
   torrentClientProfiles: (list) => normalizeTorrentProfiles(list),
   torrentClientPasswords: (value) => normalizeTorrentPasswords(value),
+  sendSavePathProfiles: (value) => normalizeSendSavePathProfiles(value),
   qbtProfileLists: (value) => normalizeQbtProfileLists(value),
   clientLabelLists: (value) => normalizeClientLabelLists(value),
   keyboardShortcutsOff: (list) => list.filter((id) => /^[a-zA-Z]{1,32}$/.test(id)),
@@ -775,6 +832,7 @@ const PREF_IMPORT_VALIDATORS = {
   keyboardShortcuts: isPlainObject,
   qbtProfileLists: isPlainObject,
   clientLabelLists: isPlainObject,
+  sendSavePathProfiles: isPlainObject,
   torrentClientPasswords: isValidTorrentPasswords,
   cloudSyncUrl: (value) =>
     typeof value === "string" && (value === "" || validateWebdavUrl(value).ok),

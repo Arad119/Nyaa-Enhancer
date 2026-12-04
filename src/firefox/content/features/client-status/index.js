@@ -131,7 +131,15 @@ function setBadges(container, entries, hash) {
   container
     .querySelectorAll(`:scope > .${CLIENT_STATUS_CLASS}`)
     .forEach((badge) => badge.remove());
-  container.append(...buildBadges(groups, hash));
+  const badges = buildBadges(groups, hash);
+  if (!badges.length) return;
+  if (container.matches('td[colspan="2"]')) {
+    const comments = container.querySelector(":scope > a.comments");
+    if (comments) comments.after(...badges);
+    else container.prepend(...badges);
+  } else {
+    container.append(...badges);
+  }
 }
 
 function viewPageBadgeContainer() {

@@ -1,6 +1,7 @@
 import {
   loadStoredPreferences,
-  normalizeSavePathHistory,
+  normalizeSavePathList,
+  normalizeSendSavePathProfiles,
   savePreferences,
 } from "../../../shared/prefs.js";
 import {
@@ -375,16 +376,16 @@ export function resolveSendPlan(prefs, torrents) {
             lastLabels: chosen,
           });
         }
-        const savePathHistory = updateSavePathHistory(
-          prefs.sendSavePathHistory,
+        const savePathProfiles = updateProfileSavePaths(
+          prefs.sendSavePathProfiles,
+          plan.profiles,
           plan.savePath || "",
         );
         savePreferences({
           torrentClientLastProfiles: plan.profiles.map((p) => p.id),
           qbtProfileLists: lists,
           clientLabelLists: labelLists,
-          sendLastSavePath: plan.savePath || "",
-          sendSavePathHistory: savePathHistory,
+          sendSavePathProfiles: savePathProfiles,
         });
         resolve({ ...plan, cancelled: false });
       },
@@ -479,9 +480,17 @@ export function invokeQbtModalCancel() {
   if (typeof cancelCb === "function") cancelCb();
 }
 
-function updateSavePathHistory(existing, usedPath) {
+function updateProfileSavePaths(existing, chosenProfiles, usedPath) {
+  const next = normalizeSendSavePathProfiles(existing);
   const cleaned = typeof usedPath === "string" ? usedPath.trim().slice(0, 512) : "";
-  return normalizeSavePathHistory(existing, cleaned);
+  for (const profile of chosenProfiles) {
+    const prev = next[profile.id] || { last: "", history: [] };
+    next[profile.id] = {
+      last: cleaned,
+      history: normalizeSavePathList(prev.history, cleaned),
+    };
+  }
+  return normalizeSendSavePathProfiles(next);
 }
 
 function initialProfileSelection(prefs, profiles) {
@@ -681,18 +690,9 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
   const savePathToggle = modal.querySelector("#neSendSavePathToggle");
   const savePathList = modal.querySelector("#neSendSavePathList");
 
-  const initialLastSavePath =
-    typeof prefs.sendLastSavePath === "string" ? prefs.sendLastSavePath.trim() : "";
-  const initialSelectedProfiles = profiles.filter((p) => selected.has(p.id));
-  const initialProfileSavePath =
-    initialSelectedProfiles.find((p) => p.savePath?.trim())?.savePath?.trim() || "";
-  const initialSavePath = initialLastSavePath || initialProfileSavePath;
-  let savePathHistory = normalizeSavePathHistory(
-    prefs.sendSavePathHistory,
-    initialSavePath,
-  );
-  savePathInput.value = initialSavePath;
-  if (initialLastSavePath) savePathInput.dataset.touched = "1";
+  let savePathProfiles = normalizeSendSavePathProfiles(prefs.sendSavePathProfiles);
+  let activeSavePathProfileId = "";
+  let savePathHistory = [];
 
   let activePathIndex = -1;
   let visiblePaths = [];
@@ -701,17 +701,19 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
   let transmissionLookupSeq = 0;
   const transmissionDirCache = new Map();
 
-  const maybeFillFromTransmission = (chosen, seq) => {
+  const getProfileSaveEntry = (profileId) =>
+    (profileId && savePathProfiles[profileId]) || { last: "", history: [] };
+
+  const maybeFillFromTransmission = (profile, seq) => {
+    if (!profile || profile.client !== "transmission" || !profile.url) return;
     if (savePathInput.dataset.touched || savePathInput.value.trim()) return;
-    const trProfile = chosen.find((p) => p.client === "transmission" && p.url);
-    if (!trProfile) return;
-    const profileId = trProfile.id;
+    const profileId = profile.id;
 
     if (transmissionDirCache.has(profileId)) {
       const cachedDir = transmissionDirCache.get(profileId);
       if (cachedDir && !savePathInput.dataset.touched && !savePathInput.value.trim()) {
         savePathInput.value = cachedDir;
-        savePathHistory = normalizeSavePathHistory(savePathHistory, cachedDir);
+        savePathHistory = normalizeSavePathList(savePathHistory, cachedDir);
         updateToggleState();
       }
       return;
@@ -721,8 +723,8 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
       .sendMessage({
         type: "testConnection",
         client: "transmission",
-        url: trProfile.url,
-        username: trProfile.username || "",
+        url: profile.url,
+        username: profile.username || "",
         password: getTorrentProfilePassword(prefs, profileId),
       })
       .then((result) => {
@@ -737,12 +739,12 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
           !modal.isConnected ||
           savePathInput.dataset.touched ||
           savePathInput.value.trim() ||
-          !selectedProfiles().some((p) => p.id === profileId)
+          activeSavePathProfileId !== profileId
         ) {
           return;
         }
         savePathInput.value = dir;
-        savePathHistory = normalizeSavePathHistory(savePathHistory, dir);
+        savePathHistory = normalizeSavePathList(savePathHistory, dir);
         updateToggleState();
       })
       .catch(() => {});
@@ -776,11 +778,17 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
   };
 
   const removeHistoryPath = (pathValue, restoreIndex = -1) => {
-    savePathHistory = normalizeSavePathHistory(
-      savePathHistory.filter((p) => p !== pathValue),
-    );
-    prefs.sendSavePathHistory = savePathHistory;
-    savePreferences({ sendSavePathHistory: savePathHistory });
+    savePathHistory = savePathHistory.filter((p) => p !== pathValue);
+    if (activeSavePathProfileId) {
+      const prev = getProfileSaveEntry(activeSavePathProfileId);
+      const nextLast = prev.last === pathValue ? "" : prev.last;
+      savePathProfiles = normalizeSendSavePathProfiles({
+        ...savePathProfiles,
+        [activeSavePathProfileId]: { last: nextLast, history: savePathHistory },
+      });
+      prefs.sendSavePathProfiles = savePathProfiles;
+      savePreferences({ sendSavePathProfiles: savePathProfiles });
+    }
     updateToggleState();
     renderPathList({ filter: currentPathFilter });
     if (restoreIndex >= 0 && !savePathList.hidden && visiblePaths.length) {
@@ -970,12 +978,21 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
     if (renameInput && !renameInput.dataset.touched) {
       renameInput.value = qbtChosen.some((p) => p.useNyaaName) ? singleTitle : "";
     }
+    const primaryProfile = chosen[0] || null;
+    const prevProfileId = activeSavePathProfileId;
+    activeSavePathProfileId = primaryProfile?.id || "";
+    const profileEntry = getProfileSaveEntry(activeSavePathProfileId);
+    const fallbackPath = profileEntry.last || primaryProfile?.savePath?.trim() || "";
+    savePathHistory = normalizeSavePathList(profileEntry.history, fallbackPath);
+    updateToggleState();
+    if (prevProfileId !== activeSavePathProfileId && !savePathList.hidden) {
+      renderPathList({ filter: "" });
+    }
     if (!savePathInput.dataset.touched) {
       const seq = ++transmissionLookupSeq;
-      const profilePath = chosen.find((p) => p.savePath?.trim())?.savePath?.trim() || "";
-      savePathInput.value = profilePath;
-      if (!profilePath) {
-        maybeFillFromTransmission(chosen, seq);
+      savePathInput.value = fallbackPath;
+      if (!fallbackPath) {
+        maybeFillFromTransmission(primaryProfile, seq);
       }
     }
     confirmBtn.disabled = chosen.length === 0;

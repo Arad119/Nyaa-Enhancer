@@ -707,6 +707,33 @@ function cleanMonitorCommon(entry) {
   return clean;
 }
 
+const SEND_SAVE_PATH_HISTORY_MAX = 40;
+const SEND_SAVE_PATH_SYNC_MAX_BYTES = 7500;
+
+// Deduplicates, keeps newest entries first, and drops oldest entries until
+// key + JSON.stringify(list) fits comfortably within storage.sync's 8192-byte item limit.
+export function normalizeSavePathHistory(raw, extraPath = "") {
+  const out = [];
+  const push = (val) => {
+    const cleaned = typeof val === "string" ? val.trim().slice(0, 512) : "";
+    if (cleaned && !out.includes(cleaned)) out.push(cleaned);
+  };
+  if (extraPath) push(extraPath);
+  for (const item of Array.isArray(raw) ? raw : []) {
+    push(item);
+    if (out.length >= SEND_SAVE_PATH_HISTORY_MAX) break;
+  }
+  const encoder = new TextEncoder();
+  const keyBytes = encoder.encode("sendSavePathHistory").length;
+  while (
+    out.length > 0 &&
+    keyBytes + encoder.encode(JSON.stringify(out)).length > SEND_SAVE_PATH_SYNC_MAX_BYTES
+  ) {
+    out.pop();
+  }
+  return out;
+}
+
 // Monitored entries are rendered and fetched by URL, so imported ones are
 // rebuilt from known fields instead of being stored as-is.
 const PREF_IMPORT_SANITIZERS = {
@@ -752,15 +779,7 @@ const PREF_IMPORT_SANITIZERS = {
   torrentClientPasswords: (value) => normalizeTorrentPasswords(value),
   sendLastSavePath: (value) =>
     typeof value === "string" ? value.trim().slice(0, 512) : "",
-  sendSavePathHistory: (list) => {
-    const out = [];
-    for (const item of Array.isArray(list) ? list : []) {
-      const cleaned = typeof item === "string" ? item.trim().slice(0, 512) : "";
-      if (cleaned && !out.includes(cleaned)) out.push(cleaned);
-      if (out.length >= 40) break;
-    }
-    return out;
-  },
+  sendSavePathHistory: (list) => normalizeSavePathHistory(list),
   qbtProfileLists: (value) => normalizeQbtProfileLists(value),
   clientLabelLists: (value) => normalizeClientLabelLists(value),
   keyboardShortcutsOff: (list) => list.filter((id) => /^[a-zA-Z]{1,32}$/.test(id)),

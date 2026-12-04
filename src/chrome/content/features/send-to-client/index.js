@@ -1,4 +1,8 @@
-import { loadStoredPreferences, savePreferences } from "../../../shared/prefs.js";
+import {
+  loadStoredPreferences,
+  normalizeSavePathHistory,
+  savePreferences,
+} from "../../../shared/prefs.js";
 import {
   TORRENT_CLIENT_LABELS,
   getDefaultTorrentProfiles,
@@ -475,22 +479,6 @@ export function invokeQbtModalCancel() {
   if (typeof cancelCb === "function") cancelCb();
 }
 
-const SEND_SAVE_PATH_HISTORY_MAX = 40;
-
-function normalizeSavePathHistory(raw, extraPath = "") {
-  const out = [];
-  const push = (val) => {
-    const cleaned = typeof val === "string" ? val.trim().slice(0, 512) : "";
-    if (cleaned && !out.includes(cleaned)) out.push(cleaned);
-  };
-  if (extraPath) push(extraPath);
-  for (const item of Array.isArray(raw) ? raw : []) {
-    push(item);
-    if (out.length >= SEND_SAVE_PATH_HISTORY_MAX) break;
-  }
-  return out.slice(0, SEND_SAVE_PATH_HISTORY_MAX);
-}
-
 function updateSavePathHistory(existing, usedPath) {
   const cleaned = typeof usedPath === "string" ? usedPath.trim().slice(0, 512) : "";
   return normalizeSavePathHistory(existing, cleaned);
@@ -708,25 +696,49 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
 
   let activePathIndex = -1;
   let visiblePaths = [];
+  let currentPathFilter = "";
   let suppressNextFocusOpen = false;
-  let savePathFetched = false;
+  let transmissionLookupSeq = 0;
+  const transmissionDirCache = new Map();
 
-  const maybeFillFromTransmission = (chosen) => {
-    if (savePathFetched || savePathInput.dataset.touched || savePathInput.value.trim()) return;
+  const maybeFillFromTransmission = (chosen, seq) => {
+    if (savePathInput.dataset.touched || savePathInput.value.trim()) return;
     const trProfile = chosen.find((p) => p.client === "transmission" && p.url);
     if (!trProfile) return;
-    savePathFetched = true;
+    const profileId = trProfile.id;
+
+    if (transmissionDirCache.has(profileId)) {
+      const cachedDir = transmissionDirCache.get(profileId);
+      if (cachedDir && !savePathInput.dataset.touched && !savePathInput.value.trim()) {
+        savePathInput.value = cachedDir;
+        savePathHistory = normalizeSavePathHistory(savePathHistory, cachedDir);
+        updateToggleState();
+      }
+      return;
+    }
+
     chrome.runtime
       .sendMessage({
         type: "testConnection",
         client: "transmission",
         url: trProfile.url,
         username: trProfile.username || "",
-        password: getTorrentProfilePassword(prefs, trProfile.id),
+        password: getTorrentProfilePassword(prefs, profileId),
       })
       .then((result) => {
-        const dir = typeof result?.downloadDir === "string" ? result.downloadDir.trim() : "";
-        if (!dir || !modal.isConnected || savePathInput.dataset.touched || savePathInput.value.trim()) {
+        const dir =
+          result?.ok && typeof result.downloadDir === "string"
+            ? result.downloadDir.trim()
+            : "";
+        if (result?.ok) transmissionDirCache.set(profileId, dir);
+        if (
+          !dir ||
+          seq !== transmissionLookupSeq ||
+          !modal.isConnected ||
+          savePathInput.dataset.touched ||
+          savePathInput.value.trim() ||
+          !selectedProfiles().some((p) => p.id === profileId)
+        ) {
           return;
         }
         savePathInput.value = dir;
@@ -763,7 +775,21 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
     if (index < 0) savePathInput.removeAttribute("aria-activedescendant");
   };
 
+  const removeHistoryPath = (pathValue, restoreIndex = -1) => {
+    savePathHistory = normalizeSavePathHistory(
+      savePathHistory.filter((p) => p !== pathValue),
+    );
+    prefs.sendSavePathHistory = savePathHistory;
+    savePreferences({ sendSavePathHistory: savePathHistory });
+    updateToggleState();
+    renderPathList({ filter: currentPathFilter });
+    if (restoreIndex >= 0 && !savePathList.hidden && visiblePaths.length) {
+      setActivePathIndex(Math.min(restoreIndex, visiblePaths.length - 1));
+    }
+  };
+
   const renderPathList = ({ filter = "" } = {}) => {
+    currentPathFilter = filter;
     const needle = filter.trim().toLowerCase();
     visiblePaths = needle
       ? savePathHistory.filter((p) => p.toLowerCase().includes(needle))
@@ -807,7 +833,7 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
       removeBtn.type = "button";
       removeBtn.className = "ne-path-combobox__remove";
       removeBtn.tabIndex = -1;
-      removeBtn.title = "Remove from history";
+      removeBtn.title = "Remove from history (Delete)";
       removeBtn.setAttribute("aria-label", `Remove ${pathValue}`);
       removeBtn.textContent = "×";
       removeBtn.addEventListener("mousedown", (e) => {
@@ -815,11 +841,7 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
       });
       removeBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        savePathHistory = savePathHistory.filter((p) => p !== pathValue);
-        prefs.sendSavePathHistory = savePathHistory;
-        savePreferences({ sendSavePathHistory: savePathHistory });
-        updateToggleState();
-        renderPathList({ filter });
+        removeHistoryPath(pathValue);
       });
 
       li.append(textBtn, removeBtn);
@@ -896,6 +918,13 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
       closePathList();
       return;
     }
+    if (e.key === "Delete" && !savePathList.hidden && activePathIndex >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      const targetPath = visiblePaths[activePathIndex];
+      if (targetPath) removeHistoryPath(targetPath, activePathIndex);
+      return;
+    }
     if (e.key === "Escape" && !savePathList.hidden) {
       e.preventDefault();
       e.stopPropagation();
@@ -942,11 +971,11 @@ export function openSendOptionsModal(prefs, options, onConfirm, onCancel) {
       renameInput.value = qbtChosen.some((p) => p.useNyaaName) ? singleTitle : "";
     }
     if (!savePathInput.dataset.touched) {
+      const seq = ++transmissionLookupSeq;
       const profilePath = chosen.find((p) => p.savePath?.trim())?.savePath?.trim() || "";
-      if (profilePath) {
-        savePathInput.value = profilePath;
-      } else {
-        maybeFillFromTransmission(chosen);
+      savePathInput.value = profilePath;
+      if (!profilePath) {
+        maybeFillFromTransmission(chosen, seq);
       }
     }
     confirmBtn.disabled = chosen.length === 0;

@@ -1,5 +1,9 @@
 import { NYAA_DOMAINS, sendMessageToNyaaTabs } from "../shared/domains.js";
 import {
+  handleAnimetoshoClearCache,
+  handleAnimetoshoResolve,
+} from "./animetosho-resolve.js";
+import {
   isTenraiUrl,
   noteTenraiResponse,
   reserveTenraiSlot,
@@ -389,6 +393,17 @@ export function initMessageProxy() {
 
     if (message.type === "fetchUrl") {
       return handleFetchUrl(message);
+    }
+
+    if (message.type === "animetoshoResolve") {
+      return handleAnimetoshoResolve(message);
+    }
+
+    if (message.type === "animetoshoClearCache") {
+      return handleAnimetoshoClearCache().catch((err) => ({
+        ok: false,
+        error: err?.message || "clear_failed",
+      }));
     }
 
     if (message.type === "fetchJson") {

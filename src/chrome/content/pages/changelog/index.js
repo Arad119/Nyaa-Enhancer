@@ -34,9 +34,9 @@ export async function showChangelog() {
         <span class="changelog-version">v${currentVersion}</span>
       </div>
       <div class="changelog-content">
-        • Added torrent client profiles: send to several clients (like a home NAS and a seedbox), each with its own send options, plus status badges that show which torrents are already in your clients<br>
-        • Rebuilt Monitoring: new uploads are listed one by one in the Monitored sidebar, with background checks, search-scoped monitors, muting and automatic sending to your client<br>
-        • Added keyboard shortcuts, plus new resolution, codec, release group and duplicate filters, and regular expressions in keywords and highlights
+        • Added a save path history to the Send dialog: pick or type a path from a dropdown of the paths you've used with each client, and remove old ones with the × button or the Delete key<br>
+        • The Send dialog now remembers the save path you last picked for each client and uses it for your next sends; leave it empty or pick the "default" entry to use the client's own folder<br>
+        • The Save path field now shows the client's own download folder (from qBittorrent, Transmission or Deluge) as its placeholder, in the Send dialog and in Settings after a connection test
         <div class="changelog-more">Plus more. <a href="/changelog">See the full changelog</a> for everything that's new.</div>
       </div>
       <div class="changelog-actions">
@@ -101,6 +101,30 @@ export async function handleChangelogPage() {
         </a>.
       </p>
     </header>
+    <div class="version-entry">
+      <h2>
+        Version 1.18.0
+        <a href="https://github.com/Arad119/Nyaa-Enhancer/releases/tag/v1.18.0" target="_blank" class="version-link">
+          <i class="fa fa-github"></i> View Release
+        </a>
+      </h2>
+      <ul>
+        <li>Added a save path history to the Send dialog: pick or type a path from a dropdown of the paths you've used with each client, and remove old ones with the × button or the Delete key</li>
+        <li>The Send dialog now remembers the save path you last picked for each client and uses it for your next sends; leave it empty or pick the "default" entry to use the client's own folder</li>
+        <li>The Save path field now shows the client's own download folder (from qBittorrent, Transmission or Deluge) as its placeholder, in the Send dialog and in Settings after a connection test</li>
+        <li>Rebuilt the Send dialog for sending to several clients: an All clients tab for settings shared by every client, a summary of where each torrent will go, and a tab for each client to change just that client's save path, name, add paused or sequential choice, category, tags or labels for this send</li>
+        <li>Changing a client's Save path in Settings now replaces the path last picked for it in the Send dialog</li>
+        <li>Long client names and save paths in the Send dialog now slide into view on hover instead of being cut off</li>
+        <li>AnimeTosho links are now found by Nyaa ID, which is much faster, with the info hash as a fallback for torrents AnimeTosho has from another source</li>
+        <li>AnimeTosho links are now remembered and shared between tabs, so list pages show them right away instead of looking up every torrent again</li>
+        <li>Added a "Recheck missing links" setting and a Clear AnimeTosho Cache button under Settings → AnimeTosho, and Clear All Cache now also clears AnimeTosho links</li>
+        <li>AnimeTosho tabs on torrent pages load faster, since the AnimeTosho page is downloaded once for the link, comments, screenshots and FileInfo</li>
+        <li>AnimeTosho now shows "Couldn't reach AnimeTosho" when it can't be reached, instead of "Not found on AnimeTosho"</li>
+        <li>Fixed issue where AnimeTosho links went missing on busy pages because AnimeTosho rate-limited the lookups</li>
+        <li>Fixed issue where FileInfo didn't load for single-file releases on AnimeTosho's current page layout</li>
+        <li>Fixed issue where client status badges and "Older version" badges could be cut off by long torrent titles, and multiple badges now show in order</li>
+      </ul>
+    </div>
     <div class="version-entry">
       <h2>
         Version 1.17.0

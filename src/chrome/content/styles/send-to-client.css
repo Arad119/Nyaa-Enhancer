@@ -306,17 +306,6 @@
 
 /* ── Send dialog: client profiles and name ─────────────────────────────────── */
 
-.ne-send-qbt {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.ne-send-qbt[hidden],
-.ne-send-qbt > [hidden] {
-  display: none;
-}
-
 .ne-send-profile__client {
   color: #888;
   font-size: 11px;
@@ -542,24 +531,8 @@ body.dark .ne-client-menu {
   gap: 12px;
 }
 
-.ne-send-qbt-profile + .ne-send-qbt-profile {
-  padding-top: 12px;
-  border-top: 1px solid #333;
-}
-
-.ne-send-qbt-profile[hidden],
-.ne-send-qbt-profile__name[hidden],
-#neSendRenameField[hidden] {
+.ne-send-qbt-profile[hidden] {
   display: none;
-}
-
-.ne-send-qbt-profile__name {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  color: #9cc4e8;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .qbt-modal-label-note {
@@ -576,7 +549,9 @@ body.dark .ne-client-menu {
 /* One-send overrides for "Add paused" and sequential download */
 .ne-send-overrides {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Two side by side when both fit; a lone field takes the whole row. */
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  align-items: end;
   gap: 12px;
 }
 
@@ -590,22 +565,424 @@ body.dark .ne-client-menu {
   }
 }
 
-/* Save path combobox (editable input + previous paths listbox) */
-.ne-path-combobox {
+/* Send dialog scopes: "All clients" plus one tab per chosen client, each
+   showing only that client's settings for this send. */
+.ne-send-scope {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: -4px;
+  background: #1a1a1a;
+  border: 1px solid #2d2d2d;
+  border-radius: 6px;
 }
 
-.ne-path-combobox__control {
-  position: relative;
+/* The body scrolls when the dialog is tall; its sections keep their size
+   instead of being squeezed. */
+.qbt-modal-body > * {
+  flex-shrink: 0;
+}
+
+.ne-send-scope[hidden],
+.ne-send-scope__tab[hidden],
+.ne-send-scope__dot[hidden],
+.ne-send-panel[hidden],
+.ne-send-panel__head[hidden],
+.ne-send-panel__reset[hidden],
+.ne-send-empty[hidden],
+[data-rename-field][hidden] {
+  display: none;
+}
+
+.ne-send-scope__tab {
+  --tab-max: 170px;
+  --tab-pad: 12px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: var(--tab-max);
+  padding: 6px var(--tab-pad);
+  overflow: hidden;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #999;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.ne-send-scope__tab i {
+  font-size: 11px;
+}
+
+.ne-send-scope__tab:hover {
+  background: #262626;
+  color: #ddd;
+}
+
+.ne-send-scope__tab[aria-selected="true"] {
+  background: rgba(51, 122, 183, 0.18);
+  border-color: rgba(51, 122, 183, 0.55);
+  color: #fff;
+}
+
+.ne-send-scope__tab:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(51, 122, 183, 0.45);
+}
+
+.ne-send-scope__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-send-scope__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0ad4e;
+}
+
+.ne-send-panel {
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
+  gap: 16px;
+  animation: ne-send-panel-in 0.15s ease;
+}
+
+@keyframes ne-send-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ne-send-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: -6px;
+}
+
+.ne-send-panel__title {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9cc4e8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ne-send-panel__title .ne-send-profile__client {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.ne-send-panel__reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #5cb8ff;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ne-send-panel__reset:hover {
+  text-decoration: underline;
+}
+
+.ne-send-panel__reset i {
+  font-size: 10px;
+}
+
+.ne-send-empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed #3a3a3a;
+  border-radius: 6px;
+  color: #888;
+  font-size: 13px;
+  text-align: center;
+}
+
+.ne-send-summary {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Rows sit in a one-row grid so they can grow from and shrink to zero
+   height when a client is ticked or unticked. */
+.ne-send-summary__item {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.ne-send-summary__item[hidden] {
+  display: none;
+}
+
+.ne-send-summary__clip {
+  min-height: 0;
+}
+
+.ne-send-summary__item.is-entering .ne-send-summary__clip,
+.ne-send-summary__item.is-leaving .ne-send-summary__clip {
+  overflow: hidden;
+}
+
+.ne-send-summary__row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "main chevron"
+    "detail chevron";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 3px;
+  padding: 9px 12px;
+  border: 1px solid #333;
+  border-radius: 5px;
+  background: #242424;
+  color: #ddd;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.ne-send-summary__row:hover {
+  background: #2a2f35;
+  border-color: #3f5468;
+}
+
+.ne-send-summary__row:focus-visible {
+  outline: none;
+  border-color: #337ab7;
+  box-shadow: 0 0 0 2px rgba(51, 122, 183, 0.2);
+}
+
+.ne-send-summary__main {
+  grid-area: main;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ne-send-summary__name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-send-summary__badge {
+  align-self: center;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: rgba(240, 173, 78, 0.15);
+  color: #f0ad4e;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ne-send-summary__detail {
+  grid-area: detail;
+  min-width: 0;
+  color: #aaa;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ne-send-summary__detail .is-muted {
+  color: #707070;
+}
+
+.ne-send-summary__path {
+  color: #ccc;
+}
+
+.ne-send-summary__chevron {
+  grid-area: chevron;
+  color: #666;
+  font-size: 11px;
+  transition: color 0.15s, transform 0.15s;
+}
+
+.ne-send-summary__row:hover .ne-send-summary__chevron {
+  color: #9cc4e8;
+  transform: translateX(2px);
+}
+
+@media (max-width: 480px) {
+  /* Two equal columns of tabs; long names are cut short. */
+  .ne-send-scope__tab {
+    --tab-max: 100%;
+    --tab-pad: 10px;
+    flex: 1 1 calc(50% - 2px);
+    min-width: 0;
+    justify-content: center;
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+
+  .ne-send-summary__detail {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Ticking or unticking clients: the tab strip folds open and shut, tabs
+   grow and shrink in place, and summary rows slide in and collapse. */
+.ne-send-scope.is-entering,
+.ne-send-scope.is-leaving {
+  overflow: hidden;
+}
+
+.ne-send-scope.is-entering {
+  animation: ne-send-scope-reveal 0.22s ease both;
+}
+
+.ne-send-scope.is-leaving {
+  animation: ne-send-scope-reveal 0.18s ease reverse both;
+  pointer-events: none;
+}
+
+@keyframes ne-send-scope-reveal {
+  from {
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+    margin-bottom: -16px;
+    opacity: 0;
+  }
+  to {
+    max-height: 140px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    border-width: 1px;
+    margin-bottom: -4px;
+    opacity: 1;
+  }
+}
+
+.ne-send-scope__tab.is-entering {
+  animation: ne-send-tab-reveal 0.22s ease both;
+}
+
+.ne-send-scope__tab.is-leaving {
+  animation: ne-send-tab-reveal 0.18s ease reverse both;
+  pointer-events: none;
+}
+
+@keyframes ne-send-tab-reveal {
+  from {
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    margin-right: -4px;
+    border-width: 0;
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    max-width: var(--tab-max);
+    padding-left: var(--tab-pad);
+    padding-right: var(--tab-pad);
+    margin-right: 0;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ne-send-summary__item.is-entering {
+  animation: ne-send-row-reveal 0.24s ease both;
+}
+
+.ne-send-summary__item.is-leaving {
+  animation: ne-send-row-reveal 0.18s ease reverse both;
+  pointer-events: none;
+}
+
+@keyframes ne-send-row-reveal {
+  from {
+    grid-template-rows: 0fr;
+    margin-bottom: -6px;
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    grid-template-rows: 1fr;
+    margin-bottom: 0;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ne-send-empty.is-entering {
+  animation: ne-send-panel-in 0.2s ease both;
+}
+
+.ne-send-empty.is-leaving {
+  animation: ne-send-panel-in 0.12s ease reverse both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ne-send-panel,
+  .ne-send-scope,
+  .ne-send-scope__tab,
+  .ne-send-summary__item,
+  .ne-send-empty {
+    animation: none !important;
+  }
+}
+
+/* Save path combobox: an editable input whose arrow opens a floating list of
+   the client's default and previous paths. Matches .qbt-modal-select. */
+.ne-path-combobox {
+  position: relative;
 }
 
 .ne-path-combobox__input {
   padding-right: 34px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12.5px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.ne-path-combobox__input:hover {
+  border-color: #555;
 }
 
 .ne-path-combobox__toggle {
@@ -613,23 +990,13 @@ body.dark .ne-client-menu {
   top: 1px;
   right: 1px;
   bottom: 1px;
-  width: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  width: 32px;
+  padding: 0;
   border: none;
-  border-left: 1px solid #3a3a3a;
   border-radius: 0 4px 4px 0;
-  background: transparent;
-  color: #999;
-  font-size: 11px;
+  background: transparent url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23888888%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E") no-repeat center / 12px auto;
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s;
-}
-
-.ne-path-combobox__toggle:hover:not(:disabled) {
-  background: #333;
-  color: #fff;
+  transition: transform 0.15s ease, opacity 0.15s;
 }
 
 .ne-path-combobox__toggle:disabled {
@@ -637,26 +1004,33 @@ body.dark .ne-client-menu {
   cursor: default;
 }
 
-.ne-path-combobox.is-open .ne-path-combobox__toggle i {
+.ne-path-combobox.is-open .ne-path-combobox__toggle {
   transform: rotate(180deg);
 }
 
-.ne-path-combobox__toggle i {
-  transition: transform 0.15s ease;
-}
-
 .ne-path-combobox__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 5;
   list-style: none;
-  margin: 4px 0 0;
+  margin: 0;
   padding: 4px;
-  background: #1a1a1a;
+  background: #2a2a2a;
   border: 1px solid #3a3a3a;
   border-radius: 5px;
-  max-height: 168px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  max-height: 180px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.ne-path-combobox.is-above .ne-path-combobox__list {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .ne-path-combobox__list[hidden] {
@@ -666,8 +1040,13 @@ body.dark .ne-client-menu {
 .ne-path-combobox__option {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
   border-radius: 4px;
+  color: #ddd;
+  font-size: 13px;
+  cursor: pointer;
   transition: background-color 0.12s;
 }
 
@@ -676,45 +1055,45 @@ body.dark .ne-client-menu {
   background: rgba(51, 122, 183, 0.22);
 }
 
-.ne-path-combobox__option.is-current .ne-path-combobox__text {
+.ne-path-combobox__option.is-current {
   color: #9cc4e8;
 }
 
 .ne-path-combobox__text {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 6px 8px;
-  border: none;
-  background: transparent;
-  color: #ddd;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
+}
+
+.ne-path-combobox__tag {
+  flex: 0 0 auto;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: #333;
+  color: #999;
+  font-size: 11px;
 }
 
 .ne-path-combobox__remove {
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  margin-right: 4px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
   border-radius: 3px;
   background: transparent;
   color: #777;
-  font-size: 15px;
-  line-height: 1;
+  font-size: 12px;
   cursor: pointer;
-  opacity: 0.65;
+  opacity: 0;
   transition: background-color 0.12s, color 0.12s, opacity 0.12s;
 }
 
 .ne-path-combobox__option:hover .ne-path-combobox__remove,
-.ne-path-combobox__remove:hover {
+.ne-path-combobox__option.is-active .ne-path-combobox__remove {
   opacity: 1;
 }
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Nyaa Enhancer",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "Upgrades Nyaa with smart filters, batch downloads, one-click sending to qBittorrent, Transmission or Deluge, and upload monitors.",
   "background": {
     "service_worker": "background/index.js",

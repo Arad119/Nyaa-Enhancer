@@ -68,6 +68,7 @@ export const PREF_DEFAULTS = {
   showATScreenshotsSection: true,
   showATFileInfoSection: true,
   showATAttachmentsSection: true,
+  atRecheckMissing: true,
   ameNZBApiKey: "",
   tmdbApiKey: "",
   showAmeNZBLinks: false,

@@ -1,5 +1,5 @@
 import { loadStoredPreferences } from "../../shared/prefs.js";
-import { createAnimetoshoListAnchor, createAnimetoshoListPlaceholder, createSendListLink, getTorrentInfoHashFromRow, isAnimetoshoListCategoryRow, isNyaaTorrentDataRow, showNotification } from "../internal.js";
+import { createAnimetoshoListAnchor, createAnimetoshoListPlaceholder, createSendListLink, getTorrentIdFromRow, getTorrentInfoHashFromRow, isAnimetoshoListCategoryRow, isNyaaTorrentDataRow, showNotification } from "../internal.js";
 import { historyItemFromElement, recordHistoryAction } from "../features/history/index.js";
 
 export function getTorrentLinkCell(row) {
@@ -252,7 +252,7 @@ export function updateTorrentRowLinkActions(row, prefs, { deferAnimetosho = fals
         atLink = null;
       }
       if (!atLink) {
-        atLink = createAnimetoshoListAnchor(infoHash);
+        atLink = createAnimetoshoListAnchor(infoHash, getTorrentIdFromRow(row));
         linkCell.appendChild(atLink);
         changed = true;
       }

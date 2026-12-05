@@ -141,6 +141,7 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 - Click the torrent title or info hash to copy them
 - Tabbed panels: Description, AnimeTosho, Similar, ameNZB, nekoBT, and Tsukihime
 - AnimeTosho screenshots (with a subtitle-track picker), FileInfo, downloads/attachments, and comments
+- AnimeTosho links are looked up by Nyaa ID (with the info hash as a fallback), shared across tabs and remembered, so list pages show them right away without running into AnimeTosho's rate limit
 - Improved file list with total and per-folder counts
 - Optional comment hiding
 - SeaDex best/alternate release highlighting
@@ -158,9 +159,10 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 
 - Send torrents to **qBittorrent** (including 5.x), **Transmission**, or **Deluge**
 - Up to 10 **client profiles** (for example a home NAS and a seedbox), each with its own address, login and send options; send to the default ones or tick which clients to use in the Send dialog
-- Per-client send options: send here by default, save path, add paused, send the `.torrent` file instead of the magnet link, and for qBittorrent sequential download, first and last pieces first, and naming torrents with their Nyaa title
+- Per-client send options: send here by default, save path (its placeholder shows the client's own download folder after a connection test), add paused, send the `.torrent` file instead of the magnet link, and for qBittorrent sequential download, first and last pieces first, and naming torrents with their Nyaa title
 - qBittorrent categories and tags, Transmission labels (4.0+) and Deluge labels (Label plugin), set per client, with defaults or a prompt on each send
-- The Send dialog can also rename the torrent in qBittorrent, set an add-paused or sequential choice, and pick or edit a **save path** from an editable per-profile history dropdown (remembers the last-used path per client profile in `storage.sync`, falls back to the profile's Save path or the client's default download folder when a single client is selected, and defaults to each client's own path when multiple clients are selected)
+- The Send dialog can also rename the torrent in qBittorrent, set an add-paused or sequential choice, and pick or type a **save path** from a per-client history dropdown. The path you pick for a client is remembered for your next sends to it; leave the field empty (or pick the "default" entry) to use the client's own folder, shown as the placeholder
+- When sending to several clients, the Send dialog has an **All clients** tab for settings shared by every client (each still uses its own default save path), a per-client summary of where each torrent will go, and a tab per client to change just that client's save path, name, paused or sequential choice, category, tags or labels for this send
 - Optional **client status badges** on torrent rows and view pages ("Downloading 45%", "Seeding", "Paused"…); click a badge to pause, resume, open the client, or remove the torrent (files are kept)
 - Batch Send Selected / Send All from the list toolbar
 - Deluge's Web UI is connected to its daemon automatically, and logins are reused for a minute so batch sends are faster
@@ -205,7 +207,7 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 - **Cloud Sync** keeps settings in sync across browsers through your own WebDAV storage (Nextcloud, Koofr, and others); changes upload a few seconds after you make them
 - Choose how often other browsers check for changes (every page, 1–60 minutes, or manual only), with **Sync now** and replace-in-either-direction buttons
 - Credentials and history are only synced when you turn them on
-- **Clear All Cache** for Similar Anime and Quick Search alternative-title caches, with their current size
+- **Clear All Cache** for Similar Anime, AnimeTosho links and Quick Search alternative-title caches, with their current size
 
 **Supported Domains:**
 
@@ -311,7 +313,8 @@ Firefox:
 4. Click **Test Connection**, then **Save**. The first test asks the browser for permission to that host only, and that prompt can only be shown from the popup
 5. Enable **Show Send to Client button** on the Settings page if the Send buttons are hidden
 6. On the Settings page, set each client's send options (default client, save path, add paused and so on), qBittorrent categories/tags, Transmission and Deluge labels, and “Prompt on Send”
-7. Turn on **Show client status on torrents** under Settings → Torrent Clients to see which torrents are already in your clients
+7. In the Send dialog, pick or type a save path from each client's history dropdown (Delete removes an entry); with several clients ticked, use the **All clients** tab for shared settings or a client's own tab to change only that client
+8. Turn on **Show client status on torrents** under Settings → Torrent Clients to see which torrents are already in your clients
 
 **Keyboard shortcuts:**
 
@@ -410,6 +413,8 @@ _AnimeTosho:_
 
 - **Show AnimeTosho links**
 - **Show AnimeTosho comments**, **Screenshots**, **FileInfo**, and **Downloads** sections
+- **Recheck missing links**: torrents that weren't on AnimeTosho are looked up again after 15 minutes (off keeps them marked as missing until you clear the cache)
+- **Clear AnimeTosho Cache**: forget which torrents are on AnimeTosho, with its current size
 
 _ameNZB_ (API key in the popup):
 
@@ -455,7 +460,7 @@ _Torrent Clients:_
 _qBittorrent, Transmission and Deluge (shown when you've added that client):_
 
 - Pick which client to change when you have more than one, and copy lists between them
-- Send options per client: send here by default, save path, add paused, send the .torrent file, and for qBittorrent sequential download, first and last pieces first and Nyaa titles as names
+- Send options per client: send here by default, save path (the placeholder shows the client's default folder once tested; changing it replaces the path last picked in the Send dialog), add paused, send the .torrent file, and for qBittorrent sequential download, first and last pieces first and Nyaa titles as names
 - qBittorrent: default category and tags, manage/sync categories and tags
 - Transmission (4.0+): default labels, manage/sync labels
 - Deluge (Label plugin): default label, manage/sync labels
@@ -471,7 +476,7 @@ _Cloud Sync:_
 
 _Cache:_
 
-- **Clear all Cache**: removes Similar Anime and Quick Search alternative-title caches (settings, history, and credentials are not touched)
+- **Clear all Cache**: removes Similar Anime, AnimeTosho link and Quick Search alternative-title caches (settings, history, and credentials are not touched)
 
 _Backup & Reset:_
 

@@ -5,6 +5,7 @@ import {
   getPreferences,
   importPreferences,
   loadStoredPreferences,
+  normalizeSendSavePathProfiles,
   resetPreferences,
   savePreferences,
 } from "../../../shared/prefs.js";
@@ -80,6 +81,7 @@ import { findMatchingHighlightRule } from "../../features/highlights/index.js";
 import { NAVBAR_VISIBILITY_TOGGLES } from "../../features/navbar/index.js";
 import { clearSimilarCaches, formatSimilarCacheBytes, getBytesInUse, getSimilarCacheUsage, isSimilarCacheKey } from "../../features/similar/cache.js";
 import { XEM_ALL_NAMES_STORAGE_KEYS, clearXemNameCache } from "../../features/quick-search/index.js";
+import { ANIMETOSHO_LOOKUP_CACHE_KEY, clearAnimetoshoLookupCache, isAnimetoshoCacheKey } from "../../features/animetosho/cache.js";
 import {
   CLOUD_SYNC_CHECK_OPTIONS,
   CLOUD_SYNC_STATE_KEY,
@@ -697,6 +699,7 @@ export async function neSettingsLoadValues() {
     showATScreenshotsSection: prefs.showATScreenshotsSection,
     showATFileInfoSection: prefs.showATFileInfoSection,
     showATAttachmentsSection: prefs.showATAttachmentsSection,
+    atRecheckMissing: prefs.atRecheckMissing !== false,
     showNekoBTLinks: prefs.showNekoBTLinks,
     showNekoBTSection: prefs.showNekoBTSection,
     showNekoBTFullLangNames: prefs.showNekoBTFullLangNames,
@@ -1607,6 +1610,40 @@ function neSettingsLoadClientOptions(px, profile) {
   });
   const path = document.getElementById(`${px}-opt-save-path`);
   if (path && document.activeElement !== path) path.value = profile.savePath || "";
+  if (path) path.placeholder = neSettingsSavePathPlaceholder(profile.id);
+}
+
+// The client's own download folder, as the last connection test reported it.
+const neClientDefaultDirs = new Map();
+
+function neSettingsSavePathPlaceholder(profileId) {
+  const dir = neClientDefaultDirs.get(profileId);
+  return dir ? `Empty uses the client's default (${dir})` : "Empty uses the client's own default";
+}
+
+function neSettingsRememberClientDir(profileId, result) {
+  if (!result?.ok) return;
+  const dir = typeof result.downloadDir === "string" ? result.downloadDir.trim() : "";
+  if (dir) neClientDefaultDirs.set(profileId, dir);
+  else neClientDefaultDirs.delete(profileId);
+  document.querySelectorAll(".ne-client-options").forEach((box) => {
+    if (box.dataset.profile !== profileId) return;
+    const input = box.querySelector("input[id$='-opt-save-path']");
+    if (input) input.placeholder = neSettingsSavePathPlaceholder(profileId);
+  });
+}
+
+async function neSettingsForgetSendSavePath(profileId) {
+  const prefs = await loadStoredPreferences();
+  const paths = normalizeSendSavePathProfiles(prefs.sendSavePathProfiles);
+  const entry = paths[profileId];
+  if (!entry?.last) return;
+  await savePreferences({
+    sendSavePathProfiles: normalizeSendSavePathProfiles({
+      ...paths,
+      [profileId]: { ...entry, last: "" },
+    }),
+  });
 }
 
 async function neSettingsUpdateClientProfile(profileId, patch) {
@@ -1637,7 +1674,10 @@ function neSettingsWireClientOptions(px) {
   const status = document.getElementById(`${px}-opt-status`);
   path?.addEventListener("change", async () => {
     if (!box.dataset.profile) return;
-    const saved = await neSettingsUpdateClientProfile(box.dataset.profile, { savePath: path.value });
+    const profileId = box.dataset.profile;
+    const saved = await neSettingsUpdateClientProfile(profileId, { savePath: path.value });
+    // A new Save path should win over the path last picked in the Send dialog.
+    if (saved) await neSettingsForgetSendSavePath(profileId);
     if (status) neSettingsShowFadingStatus(status, saved ? "✓ Saved" : "✗ Couldn't save", 2500);
   });
   path?.addEventListener("keydown", (event) => {
@@ -2009,6 +2049,7 @@ async function neSettingsTestAllClients(button) {
       } catch (err) {
         result = { ok: false, message: err.message };
       }
+      neSettingsRememberClientDir(profile.id, result);
       neClientTestResults.set(
         profile.id,
         result?.ok
@@ -2107,6 +2148,7 @@ async function neSettingsTestProfile(profile, prefs) {
   } catch (err) {
     result = { ok: false, message: err.message };
   }
+  neSettingsRememberClientDir(profile.id, result);
   neClientTestResults.set(
     profile.id,
     result?.ok
@@ -2196,7 +2238,13 @@ async function neSettingsDeleteClientProfile(profileId) {
   delete lists[profileId];
   const labelLists = normalizeClientLabelLists(latest.clientLabelLists);
   delete labelLists[profileId];
+  const savePaths = Object.fromEntries(
+    Object.entries(normalizeSendSavePathProfiles(latest.sendSavePathProfiles)).filter(
+      ([id]) => id !== profileId,
+    ),
+  );
   neClientTestResults.delete(profileId);
+  neClientDefaultDirs.delete(profileId);
   await savePreferences({
     torrentClientProfiles: normalizeTorrentProfiles(latest.torrentClientProfiles).filter(
       (p) => p.id !== profileId,
@@ -2204,6 +2252,7 @@ async function neSettingsDeleteClientProfile(profileId) {
     torrentClientPasswords: passwords,
     qbtProfileLists: lists,
     clientLabelLists: labelLists,
+    sendSavePathProfiles: savePaths,
   });
   neSettingsLoadValues();
 }
@@ -3086,7 +3135,52 @@ export function neSettingsWireCloudSyncSection() {
 }
 
 function neSettingsIsCacheKey(key) {
-  return isSimilarCacheKey(key) || XEM_ALL_NAMES_STORAGE_KEYS.includes(key);
+  return (
+    isSimilarCacheKey(key) ||
+    isAnimetoshoCacheKey(key) ||
+    XEM_ALL_NAMES_STORAGE_KEYS.includes(key)
+  );
+}
+
+export function neSettingsWireAnimetoshoCache() {
+  const button = document.getElementById("ne-animetosho-clear-cache");
+  const status = document.getElementById("ne-animetosho-clear-cache-status");
+  const sizeEl = document.querySelector("[data-animetosho-cache-size]");
+  if (!button) return;
+
+  const canMeasure = typeof browser.storage?.local?.getBytesInUse === "function";
+  const renderUsage = async () => {
+    if (!canMeasure || !sizeEl) return;
+    const bytes = await getBytesInUse(ANIMETOSHO_LOOKUP_CACHE_KEY);
+    sizeEl.textContent = formatSimilarCacheBytes(bytes);
+    sizeEl.hidden = false;
+  };
+
+  renderUsage().catch(() => {});
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (!Object.keys(changes || {}).some(isAnimetoshoCacheKey)) return;
+    if (!document.getElementById("ne-animetosho-cache")) return;
+    renderUsage().catch(() => {});
+  });
+
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    if (status) status.textContent = "Clearing…";
+    try {
+      await clearAnimetoshoLookupCache();
+      await renderUsage().catch(() => {});
+      if (status) {
+        status.textContent =
+          "Cleared AnimeTosho cache. Reload open Nyaa pages to look links up again.";
+      }
+    } catch (error) {
+      console.error("[Nyaa Enhancer] Failed to clear AnimeTosho cache.", error);
+      if (status) status.textContent = "Couldn't clear the cache.";
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 
 export function neSettingsWireCacheSection() {
@@ -3097,11 +3191,12 @@ export function neSettingsWireCacheSection() {
   const canMeasure = typeof browser.storage?.local?.getBytesInUse === "function";
   const renderUsage = async () => {
     if (!canMeasure) return;
-    const [similar, xem] = await Promise.all([
+    const [similar, animetosho, xem] = await Promise.all([
       getSimilarCacheUsage().then((usage) => usage.total),
+      getBytesInUse(ANIMETOSHO_LOOKUP_CACHE_KEY),
       getBytesInUse(XEM_ALL_NAMES_STORAGE_KEYS),
     ]);
-    const sizes = { similar, xem, total: similar + xem };
+    const sizes = { similar, animetosho, xem, total: similar + animetosho + xem };
     document
       .querySelectorAll("#ne-settings-cache [data-cache-size]")
       .forEach((el) => {
@@ -3123,7 +3218,11 @@ export function neSettingsWireCacheSection() {
     button.disabled = true;
     if (status) status.textContent = "Clearing…";
     try {
-      await Promise.all([clearSimilarCaches(), clearXemNameCache()]);
+      await Promise.all([
+        clearSimilarCaches(),
+        clearAnimetoshoLookupCache(),
+        clearXemNameCache(),
+      ]);
       await renderUsage().catch(() => {});
       if (status) status.textContent = "All cache cleared.";
     } catch (error) {
@@ -3794,6 +3893,18 @@ export function neSettingsBuildPageHTML() {
           <h3 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> AnimeTosho</h3>
           <p class="ne-settings-section__desc">AnimeTosho links and metadata on supported anime torrents.</p>
           <div class="ne-settings-rows" id="ne-settings-animetosho-rows"></div>
+          <div class="ne-settings-subsection" id="ne-animetosho-cache">
+            <p class="ne-settings-subsection__title">Cached links</p>
+            <p class="ne-settings-row__hint">Which torrents are on AnimeTosho is remembered so pages show links right away. Found links are kept; “not on AnimeTosho” is checked again after 15 minutes while Recheck missing links is on. Clear this if a link looks wrong or missing.</p>
+            <div class="ne-similar-cache-actions">
+              <button type="button" id="ne-animetosho-clear-cache" class="ne-settings-btn ne-settings-btn--secondary">
+                <i class="fa fa-trash" aria-hidden="true"></i>
+                Clear AnimeTosho Cache
+              </button>
+              <span class="ne-settings-status" data-animetosho-cache-size hidden></span>
+              <span id="ne-animetosho-clear-cache-status" class="ne-settings-status" role="status"></span>
+            </div>
+          </div>
         </section>
         <section id="ne-settings-amenzb" class="ne-settings-section">
           <h3 class="ne-settings-section__title"><i class="fa fa-external-link" aria-hidden="true"></i> ameNZB</h3>
@@ -4088,6 +4199,13 @@ ${NE_LABEL_CLIENTS.map(neSettingsLabelSectionHtml).join("")}
             </div>
             <div class="ne-settings-row">
               <div class="ne-settings-row__info">
+                <span class="ne-settings-row__label">AnimeTosho links</span>
+                <span class="ne-settings-row__hint">Which torrents are on AnimeTosho and their pages. “Not on AnimeTosho” is checked again after 15 minutes unless Recheck missing links is off.</span>
+              </div>
+              <span class="ne-settings-quota" data-cache-size="animetosho" hidden></span>
+            </div>
+            <div class="ne-settings-row">
+              <div class="ne-settings-row__info">
                 <span class="ne-settings-row__label">Quick Search alternative titles</span>
                 <span class="ne-settings-row__hint">TheXEM name lists used to find other titles for a show. Refreshed weekly.</span>
               </div>
@@ -4297,6 +4415,11 @@ ${NE_LABEL_CLIENTS.map(neSettingsLabelSectionHtml).join("")}
     neSettingsCreateToggleRow("showATScreenshotsSection", "Show Screenshots section"),
     neSettingsCreateToggleRow("showATFileInfoSection", "Show FileInfo section"),
     neSettingsCreateToggleRow("showATAttachmentsSection", "Show Downloads section"),
+    neSettingsCreateToggleRow(
+      "atRecheckMissing",
+      "Recheck missing links",
+      "Torrents that weren’t on AnimeTosho are looked up again after 15 minutes, the next time a page shows them. Turn off to keep them marked as missing until you clear the cache.",
+    ),
   );
 
   page.querySelector("#ne-settings-amenzb-rows").append(
@@ -4482,6 +4605,7 @@ export async function handleSettingsPage() {
   neSettingsWireQuickSearchSection();
   neSettingsWireCloudSyncSection();
   neSettingsWireCacheSection();
+  neSettingsWireAnimetoshoCache();
   neSettingsWireBackupSection();
   await neSettingsLoadValues();
   neSettingsWireVibeWeights();

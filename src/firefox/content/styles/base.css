@@ -841,3 +841,46 @@ body.dark .ne-chip:has(input:checked) .ne-chip__box,
     transition: none;
   }
 }
+
+/* Marquee (core/marquee.js): text cut short with an ellipsis slides slowly
+   to its end and back while its host is hovered or focused. */
+.ne-marquee {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ne-marquee.is-marquee,
+.ne-marquee.is-returning {
+  text-overflow: clip;
+}
+
+.ne-marquee.is-marquee .ne-marquee__inner,
+.ne-marquee.is-returning .ne-marquee__inner {
+  display: inline-block;
+}
+
+.ne-marquee.is-marquee .ne-marquee__inner {
+  animation: ne-marquee var(--ne-marquee-time, 4s) ease-in-out 0.3s infinite alternate;
+}
+
+.ne-marquee.is-returning .ne-marquee__inner {
+  transition: transform 0.35s ease;
+}
+
+@keyframes ne-marquee {
+  0%,
+  15% {
+    transform: translateX(0);
+  }
+  85%,
+  100% {
+    transform: translateX(var(--ne-marquee-shift, 0));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ne-marquee.is-marquee .ne-marquee__inner {
+    animation: none;
+  }
+}

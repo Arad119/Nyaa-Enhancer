@@ -42,8 +42,10 @@ export const ANIMETOSHO_DOMAIN = "animetosho.net";
 export const ANIMETOSHO_STORAGE_DOMAIN = `storage.${ANIMETOSHO_DOMAIN}`;
 export const ANIMETOSHO_FEED_DOMAIN = `feed.${ANIMETOSHO_DOMAIN}`;
 
-export function getAnimetoshoSearchApiUrl(hash) {
-  return `https://${ANIMETOSHO_FEED_DOMAIN}/json/v1/search?q=${encodeURIComponent(hash)}&limit=1`;
+// Slow (seconds per request), so only used for the one release whose series
+// details (season) the Similar tab needs. Links go through animetoshoResolve.
+export function getAnimetoshoReleaseByHashApiUrl(hash) {
+  return `https://${ANIMETOSHO_FEED_DOMAIN}/json/v1/releases?info_hash=${encodeURIComponent(hash)}&limit=1`;
 }
 
 export function normalizeATScreenshotStorageUrl(url) {
@@ -59,55 +61,93 @@ export function normalizeAnimetoshoViewUrl(url) {
   return url.replace(/animetosho\.(org|xyz|net)/, ANIMETOSHO_DOMAIN);
 }
 
-export function parseAnimetoshoViewLink(json) {
-  if (!json?.ok || !json.data?.length) return null;
-  const viewUrl = json.data[0].urls?.view;
-  if (!viewUrl) return null;
-  return normalizeAnimetoshoViewUrl(viewUrl);
+export function getCurrentNyaaViewId() {
+  return window.location.pathname.match(/^\/view\/(\d+)/)?.[1] || null;
 }
 
-export async function resolveAnimetoshoViewLink(infoHash) {
-  const hash = infoHash?.trim().toLowerCase();
-  if (!hash) return null;
+// Asks the background for the AT page of a Nyaa torrent (by Nyaa ID, with the
+// info hash as fallback). Answers { ok, found, viewId, viewUrl, html? };
+// ok: false means AT couldn't be asked (rate limit, network), not "not found".
+export function resolveAnimetoshoViaBackground({ nyaaId, infoHash, includeHtml = false }) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(
+      { type: "animetoshoResolve", nyaaId, infoHash, includeHtml },
+      (result) => {
+        void chrome.runtime.lastError;
+        resolve(result || { ok: false, error: "no_response" });
+      },
+    );
+  });
+}
 
-  let entry = animetoshoViewLinkCache.get(hash);
-  if (entry?.resolved) return entry.link;
-  if (entry?.promise) {
-    await entry.promise;
-    return animetoshoViewLinkCache.get(hash)?.link ?? null;
+// Hashes whose last lookup failed, so the page can say so instead of
+// "Not found on AnimeTosho".
+const animetoshoFailedLookups = new Set();
+
+export function didAnimetoshoLookupFail(infoHash) {
+  return animetoshoFailedLookups.has(infoHash?.trim().toLowerCase());
+}
+
+export async function resolveAnimetoshoViewLink(infoHash, nyaaId = null) {
+  const hash = infoHash?.trim().toLowerCase() || null;
+  const id = nyaaId != null ? String(nyaaId) : null;
+  if (!hash && !id) return null;
+
+  // On a view page, share the lookup (and its page HTML) with the AT tabs.
+  const pageId = getCurrentNyaaViewId();
+  if (hash && pageId && (!id || id === pageId)) {
+    const record = await getAnimetoshoTorrentRecord(hash);
+    return record?.viewUrl ?? null;
   }
 
-  entry = { link: null, resolved: false, promise: null };
-  animetoshoViewLinkCache.set(hash, entry);
-
-  entry.promise = (async () => {
-    try {
-      const result = await fetchUrlViaBackground(getAnimetoshoSearchApiUrl(hash));
-      if (result?.ok) {
-        try {
-          entry.link = parseAnimetoshoViewLink(JSON.parse(result.text));
-        } catch {
-          /* ignore parse errors */
+  const key = id ? `n${id}` : `h${hash}`;
+  let pending = animetoshoViewLinkCache.get(key);
+  if (!pending) {
+    pending = resolveAnimetoshoViaBackground({ nyaaId: id, infoHash: hash }).then(
+      (result) => {
+        if (!result?.ok) {
+          // Let a later call try again.
+          animetoshoViewLinkCache.delete(key);
+          return null;
         }
-      }
-    } finally {
-      entry.resolved = true;
-      entry.promise = null;
-    }
-  })();
-
-  await entry.promise;
-  return entry.link;
+        return result.found ? normalizeAnimetoshoViewUrl(result.viewUrl) : null;
+      },
+    );
+    animetoshoViewLinkCache.set(key, pending);
+  }
+  return pending;
 }
 
-export function createAnimetoshoListAnchor(infoHash) {
+// Page-lifetime cache of AT page HTML, so the link row, comments and the
+// screenshot/FileInfo tabs share one download per page.
+const animetoshoViewHtmlCache = new Map();
+
+export function seedAnimetoshoViewHtml(viewUrl, html) {
+  if (viewUrl && html) animetoshoViewHtmlCache.set(viewUrl, Promise.resolve(html));
+}
+
+export function fetchAnimetoshoViewHtml(viewUrl) {
+  if (!viewUrl) return Promise.resolve(null);
+  let pending = animetoshoViewHtmlCache.get(viewUrl);
+  if (!pending) {
+    pending = fetchUrlViaBackground(viewUrl).then((result) => {
+      const ok = result?.ok && result.text && !(result.status >= 400);
+      if (!ok) animetoshoViewHtmlCache.delete(viewUrl);
+      return ok ? result.text : null;
+    });
+    animetoshoViewHtmlCache.set(viewUrl, pending);
+  }
+  return pending;
+}
+
+export function createAnimetoshoListAnchor(infoHash, nyaaId = null) {
   const atLink = document.createElement("a");
   atLink.className = "link-action-at";
   atLink.target = "_blank";
   atLink.title = "Open on Animetosho";
   atLink.innerHTML = '<i class="fa fa-fw fa-external-link"></i>';
   atLink.style.visibility = "hidden";
-  resolveAnimetoshoViewLink(infoHash).then((viewUrl) => {
+  resolveAnimetoshoViewLink(infoHash, nyaaId).then((viewUrl) => {
     if (viewUrl) {
       atLink.href = viewUrl;
       atLink.style.visibility = "";
@@ -194,7 +234,9 @@ export async function addAnimetoshoToViewPage() {
     atAnchor.href = viewUrl;
     atAnchor.textContent = viewUrl;
   } else {
-    atAnchor.textContent = "Not found on AnimeTosho";
+    atAnchor.textContent = didAnimetoshoLookupFail(infoHash)
+      ? "Couldn't reach AnimeTosho"
+      : "Not found on AnimeTosho";
     atAnchor.style.color = "#999";
     atAnchor.style.pointerEvents = "none";
   }
@@ -243,11 +285,8 @@ export async function addAnimetoshoComments() {
   toshoCommentsContainer.appendChild(loadingMsg);
 
   try {
-    const result = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: "fetchUrl", url: toshoUrl }, resolve);
-    });
-    if (!result?.ok) throw new Error(result?.error || "Unknown error");
-    const html = result.text;
+    const html = await fetchAnimetoshoViewHtml(toshoUrl);
+    if (!html) throw new Error("Couldn't load the AnimeTosho page");
 
     const parser = new DOMParser();
     const toshoDocument = parser.parseFromString(html, "text/html");
@@ -487,7 +526,7 @@ export function parseAnimetoshoViewPage(html) {
   try {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const videoFiles = pickAnimetoshoVideoFilesFromDoc(doc);
-    const singleFileLink = doc.querySelector('a[href*="file_info="]');
+    const singleFileLink = queryAnimetoshoSingleFileLink(doc);
     let singleFileInfoLink = null;
 
     if (singleFileLink) {
@@ -530,34 +569,37 @@ export async function getAnimetoshoTorrentRecord(infoHash) {
   animetoshoTorrentDataCache.set(hash, entry);
 
   entry.promise = (async () => {
+    let failed = false;
     try {
-      const result = await fetchUrlViaBackground(getAnimetoshoSearchApiUrl(hash));
-      if (!result?.ok) return;
-
-      const json = JSON.parse(result.text);
-      const item = json?.data?.[0];
-      if (!item) return;
-      let viewId = item.id != null ? String(item.id) : null;
-      let viewUrl = item.urls?.view || "";
-      if (!viewId && viewUrl) {
-        const match = viewUrl.match(/\/view\/(\d+)/);
-        viewId = match ? match[1] : null;
-      }
-      if (!viewUrl && viewId) {
-        viewUrl = `https://${ANIMETOSHO_DOMAIN}/view/${viewId}`;
-      }
-      viewUrl = normalizeAnimetoshoViewUrl(viewUrl);
-      if (!viewUrl || !viewId) return;
-
-      entry.data = {
+      // One request: the Nyaa ID redirect answers with the AT page itself.
+      const result = await resolveAnimetoshoViaBackground({
+        nyaaId: getCurrentNyaaViewId(),
         infoHash: hash,
-        viewUrl,
-        viewId,
-        series: seriesFromAnimetoshoJson(item.series),
-      };
+        includeHtml: true,
+      });
+      if (!result?.ok) {
+        failed = true;
+        return;
+      }
+      if (!result.found) return;
+
+      const viewUrl = normalizeAnimetoshoViewUrl(result.viewUrl);
+      const viewId = String(result.viewId);
+      entry.data = { infoHash: hash, viewUrl, viewId, series: null };
+      if (result.html) {
+        seedAnimetoshoViewHtml(viewUrl, result.html);
+        applyAnimetoshoViewPageHtml(entry.data, result.html);
+      }
     } catch {
-      /* ignore */
+      failed = true;
     } finally {
+      if (failed) {
+        animetoshoFailedLookups.add(hash);
+        // Not stored: the next caller asks again.
+        animetoshoTorrentDataCache.delete(hash);
+      } else {
+        animetoshoFailedLookups.delete(hash);
+      }
       entry.resolved = true;
       entry.promise = null;
     }
@@ -567,16 +609,18 @@ export async function getAnimetoshoTorrentRecord(infoHash) {
   return entry.data;
 }
 
+function applyAnimetoshoViewPageHtml(record, html) {
+  atViewPageHtml = html;
+  atBatchViewHtml = html;
+  record.pageData = parseAnimetoshoViewPage(html);
+}
+
 export async function ensureAnimetoshoViewPageData(record) {
   if (!record?.viewUrl) return record;
 
   if (!record.pageData) {
-    const viewResult = await fetchUrlViaBackground(record.viewUrl);
-    if (viewResult?.ok) {
-      atViewPageHtml = viewResult.text;
-      atBatchViewHtml = viewResult.text;
-      record.pageData = parseAnimetoshoViewPage(viewResult.text);
-    }
+    const html = await fetchAnimetoshoViewHtml(record.viewUrl);
+    if (html) applyAnimetoshoViewPageHtml(record, html);
   }
   record.series = mergeAnimetoshoSeries(
     record.series,
@@ -585,10 +629,29 @@ export async function ensureAnimetoshoViewPageData(record) {
   return record;
 }
 
+// The AT page has the series title and AniDB ID but not the season; that
+// comes from the (slow) JSON API, asked once per record.
+async function fetchAnimetoshoJsonSeries(infoHash) {
+  const result = await fetchUrlViaBackground(
+    getAnimetoshoReleaseByHashApiUrl(infoHash),
+  );
+  if (!result?.ok || result.status >= 400) return null;
+  try {
+    return seriesFromAnimetoshoJson(JSON.parse(result.text)?.data?.[0]?.series);
+  } catch {
+    return null;
+  }
+}
+
 export async function getAnimetoshoSeriesForHash(infoHash) {
   const record = await getAnimetoshoTorrentRecord(infoHash);
   if (!record) return null;
   await ensureAnimetoshoViewPageData(record);
+  record.jsonSeries ??= fetchAnimetoshoJsonSeries(record.infoHash);
+  record.series = mergeAnimetoshoSeries(
+    await record.jsonSeries,
+    record.series,
+  );
   return record.series || null;
 }
 
@@ -620,8 +683,7 @@ export async function fetchAnimetoshoEpisodeViewHtml(episodeId) {
   const url = isAnimetoshoFileEpisodeId(episodeId)
     ? `https://${ANIMETOSHO_DOMAIN}${episodeId}`
     : `https://${ANIMETOSHO_DOMAIN}/view/${episodeId}`;
-  const result = await fetchUrlViaBackground(url);
-  return result?.ok ? result.text : null;
+  return fetchAnimetoshoViewHtml(url);
 }
 
 export async function fetchAnimetoshoEpisodeFileinfo(episodeId, episodeViewHtml) {
@@ -635,7 +697,7 @@ export async function fetchAnimetoshoEpisodeFileinfo(episodeId, episodeViewHtml)
   }
 
   const doc = new DOMParser().parseFromString(episodeViewHtml, "text/html");
-  const fileInfoLink = doc.querySelector('a[href*="file_info="]');
+  const fileInfoLink = queryAnimetoshoSingleFileLink(doc);
   const filename =
     fileInfoLink?.textContent?.trim().split("/").pop() ||
     atEpisodeSelection.epFilename;
@@ -647,15 +709,24 @@ export async function fetchAnimetoshoEpisodeFileinfo(episodeId, episodeViewHtml)
   const fileInfoUrl = fileInfoHref.startsWith("http")
     ? fileInfoHref
     : `https://${ANIMETOSHO_DOMAIN}${fileInfoHref}`;
-  const result = await fetchUrlViaBackground(fileInfoUrl);
-  if (!result?.ok) {
+  const html = await fetchAnimetoshoViewHtml(fileInfoUrl);
+  if (!html) {
     return { fileInfo: null, filename };
   }
 
   return {
-    fileInfo: extractATFileinfoFromHtml(result.text),
+    fileInfo: extractATFileinfoFromHtml(html),
     filename,
   };
+}
+
+// The file's FileInfo page link on a single-file release. Older AT pages used
+// ?file_info=…; current ones link the file row to /file/<name>.<id>.
+export function queryAnimetoshoSingleFileLink(doc) {
+  return (
+    doc.querySelector('a[href*="file_info="]') ||
+    doc.querySelector('.details_table a[href^="/file/"]')
+  );
 }
 
 export function createEmptyATAttachmentGroups() {
@@ -1892,7 +1963,9 @@ export async function refreshAnimetoshoEpisodeFeatures(prefs, options = {}) {
     if (fetchId !== atEpisodeFetchId) return;
 
     if (!record?.viewUrl) {
-      const msg = "Not found on AnimeTosho.";
+      const msg = didAnimetoshoLookupFail(infoHash)
+        ? "Couldn't reach AnimeTosho. Reload to try again."
+        : "Not found on AnimeTosho.";
       if (screenshotBody) setAnimetoshoTabStatus(screenshotBody, msg);
       if (fileinfoBody) setAnimetoshoTabStatus(fileinfoBody, msg);
       if (attachmentsBody) setAnimetoshoTabStatus(attachmentsBody, msg);
@@ -1916,13 +1989,13 @@ export async function refreshAnimetoshoEpisodeFeatures(prefs, options = {}) {
     }
 
     if (atEpisodeSelection.countVidFiles > 1 && !atBatchViewHtml) {
-      const batchResult = await fetchUrlViaBackground(record.viewUrl);
+      const batchHtml = await fetchAnimetoshoViewHtml(record.viewUrl);
       if (fetchId !== atEpisodeFetchId) return;
-      atBatchViewHtml = batchResult?.ok ? batchResult.text : null;
-      if (batchResult?.ok) {
-        atViewPageHtml = batchResult.text;
+      atBatchViewHtml = batchHtml;
+      if (batchHtml) {
+        atViewPageHtml = batchHtml;
         if (!record.pageData) {
-          record.pageData = parseAnimetoshoViewPage(batchResult.text);
+          record.pageData = parseAnimetoshoViewPage(batchHtml);
         }
       }
     }

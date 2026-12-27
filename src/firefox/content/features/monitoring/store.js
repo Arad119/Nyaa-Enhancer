@@ -108,6 +108,16 @@ function newMonitorId(kind, entry) {
   return `m${hashString(`${kind}|${monitorKey(entry, kind)}`)}`;
 }
 
+// A monitor keeps its ID when its search is edited, so the ID made from a new
+// monitor's search can already belong to another one.
+function unusedMonitorId(kind, entry, list) {
+  const base = newMonitorId(kind, entry);
+  const taken = new Set(list.map((item) => item.id));
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
 export function normalizeKeywordScope(scope = {}) {
   return {
     keyword: String(scope.keyword || "").trim(),
@@ -335,7 +345,7 @@ export async function addKeywordMonitor(scope, options = {}) {
   const key = keywordMonitorKey(clean);
   if (data.keywords.some((entry) => keywordMonitorKey(entry) === key)) return false;
   const entry = {
-    id: newMonitorId("keyword", clean),
+    id: unusedMonitorId("keyword", clean, data.keywords),
     ...clean,
     applyFilters: !!options.applyFilters,
   };
@@ -349,7 +359,7 @@ export async function addUserMonitor(username, site, { lastSeenId } = {}) {
   const entry = { username, site: siteOf({ site }), applyFilters: false };
   const key = userMonitorKey(entry);
   if (data.users.some((item) => userMonitorKey(item) === key)) return false;
-  entry.id = newMonitorId("user", entry);
+  entry.id = unusedMonitorId("user", entry, data.users);
   entry.url = `/user/${encodeURIComponent(username)}`;
   const save = { monitoredUsers: [...data.users, entry] };
   if (Number.isFinite(lastSeenId)) {

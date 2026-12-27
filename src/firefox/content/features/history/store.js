@@ -8,6 +8,7 @@ export const HISTORY_MAX_EVENTS_MAX = 5000;
 export const HISTORY_TITLE_MAX = 72;
 export const HISTORY_VISIT_COALESCE_SEC = 30 * 60;
 export const HISTORY_ACTION_COALESCE_SEC = 20;
+const HISTORY_REMOVED_MAX = 1000;
 
 export const HISTORY_ACTIONS = {
   visit: 0,
@@ -26,7 +27,7 @@ export const HISTORY_ACTION_META = {
 };
 
 function emptyState() {
-  return { v: HISTORY_SCHEMA_VERSION, n: {}, h: {}, e: [] };
+  return { v: HISTORY_SCHEMA_VERSION, n: {}, h: {}, e: [], d: [] };
 }
 
 export function compactHistoryTitle(title) {
@@ -104,6 +105,16 @@ function normalizeHashMap(raw) {
   return hashes;
 }
 
+const historyEventKey = (event) => event.join(":");
+
+// Keys ("id:action:time") of single entries removed by hand, oldest removal
+// first, so cloud sync doesn't bring them back from another device.
+function normalizeRemovedKeys(raw) {
+  if (!Array.isArray(raw)) return [];
+  const keys = raw.filter((key) => typeof key === "string" && /^\d+:[0-3]:\d+(\.\d+)?$/.test(key));
+  return [...new Set(keys)].slice(-HISTORY_REMOVED_MAX);
+}
+
 function normalizeState(raw) {
   if (!raw || (raw.v !== 1 && raw.v !== HISTORY_SCHEMA_VERSION)) {
     return emptyState();
@@ -116,6 +127,7 @@ function normalizeState(raw) {
     // When the log was last cleared (seconds), so cloud sync can drop
     // older events another device still has.
     c: Number.isFinite(raw.c) && raw.c > 0 ? Math.floor(raw.c) : 0,
+    d: normalizeRemovedKeys(raw.d),
   };
 }
 
@@ -310,7 +322,8 @@ export async function removeHistoryEvent(id, actionCode, ts) {
     (event) => event[0] === id && event[1] === actionCode && event[2] === ts,
   );
   if (idx < 0) return;
-  state.e.splice(idx, 1);
+  const [removed] = state.e.splice(idx, 1);
+  state.d = normalizeRemovedKeys([...state.d, historyEventKey(removed)]);
   pruneHistoryMaps(state);
   invalidateHistoryHashIndex();
   await storageSet(state);
@@ -331,25 +344,29 @@ export async function importHistoryState(raw, cap) {
 }
 
 // Merges an exported log into the stored one (used by cloud sync): events from
-// both are kept, except those older than the latest clear on either side.
+// both are kept, except those older than the latest clear on either side and
+// those removed by hand on either side.
 // beforeWrite sees the exact state about to be stored.
 export async function mergeHistoryState(raw, cap, { beforeWrite = null } = {}) {
   const incoming = normalizeState(raw);
   const state = await storageGet();
-  const incomingKeys = new Set(incoming.e.map((event) => event.join(":")));
+  const incomingKeys = new Set(incoming.e.map(historyEventKey));
   const clearedAt = Math.max(state.c || 0, incoming.c || 0);
+  const removedKeys = normalizeRemovedKeys([...incoming.d, ...state.d]);
+  const removed = new Set(removedKeys);
   const seen = new Set();
   const events = [];
   for (const event of [...state.e, ...incoming.e]) {
     if (clearedAt && event[2] <= clearedAt) continue;
-    const key = event.join(":");
-    if (seen.has(key)) continue;
+    const key = historyEventKey(event);
+    if (seen.has(key) || removed.has(key)) continue;
     seen.add(key);
     events.push(event);
   }
   events.sort((a, b) => a[2] - b[2]);
   state.e = events;
   state.c = clearedAt;
+  state.d = removedKeys;
   for (const [id, title] of Object.entries(incoming.n)) {
     if (!state.n[id]) state.n[id] = title;
   }
@@ -360,7 +377,7 @@ export async function mergeHistoryState(raw, cap, { beforeWrite = null } = {}) {
   invalidateHistoryHashIndex();
   beforeWrite?.(state);
   await storageSet(state);
-  const localOnly = state.e.filter((event) => !incomingKeys.has(event.join(":"))).length;
+  const localOnly = state.e.filter((event) => !incomingKeys.has(historyEventKey(event))).length;
   return { count: state.e.length, localOnly };
 }
 

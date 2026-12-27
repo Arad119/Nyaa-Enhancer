@@ -1,4 +1,5 @@
 import { NYAA_DOMAINS, sendMessageToNyaaTabs } from "../shared/domains.js";
+import { addReplyListener } from "./replies.js";
 import {
   handleAnimetoshoClearCache,
   handleAnimetoshoResolve,
@@ -386,7 +387,7 @@ function clientErrorMessage(err) {
 }
 
 export function initMessageProxy() {
-  chrome.runtime.onMessage.addListener((message, sender) => {
+  addReplyListener((message, sender) => {
     if (message.type === "broadcastToNyaaTabs") {
       return handleBroadcastToNyaaTabs(message, sender);
     }

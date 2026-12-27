@@ -2,6 +2,8 @@ import { getPreferences, loadStoredPreferences, savePreferences } from "../../..
 import { convertToBytes, fetchJsonViaBackground, formatNekoBTBytes, isNyaaTorrentDataRow, showNotification, syncSelectionToVisibleRows } from "../../internal.js";
 import { fetchJsonRequestViaBackground } from "../../core/fetch.js";
 import { trapFocus } from "../../core/focus-trap.js";
+import { escapeHtml } from "../../core/html.js";
+import { getCategorySite, getSiteCategories } from "../filters/categories.js";
 import { lookupSimilarExternalIds } from "../similar/api.js";
 import {
   QUICK_SEARCH_PRESETS_MAX,
@@ -1048,6 +1050,31 @@ export function getDefaultQuickSearchState() {
   };
 }
 
+// Values are subcategories of Anime on Nyaa ("2" is 1_2). Sukebei uses the same
+// codes for other categories, so its options carry the full code.
+function quickSearchCategoryOptionsHtml() {
+  if (getCategorySite() !== "sukebei") {
+    return `
+          <option value="0">All categories</option>
+          <option value="1">Anime Music Video</option>
+          <option value="2">English-translated</option>
+          <option value="3">Non-English-translated</option>
+          <option value="4">Raw</option>`;
+  }
+  const options = getSiteCategories().flatMap((group) => [
+    [group.id, group.label],
+    ...group.subs.map((sub) => [sub.id, `${group.label} – ${sub.label}`]),
+  ]);
+  return [["0", "All categories"], ...options]
+    .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`)
+    .join("");
+}
+
+function quickSearchCategoryCode(value) {
+  if (!value || value === "0") return "0_0";
+  return value.includes("_") ? value : `1_${value}`;
+}
+
 export function readQuickSearchFormState() {
   const sizeBounds = readQuickSearchFileSizeBounds();
   return {
@@ -1079,7 +1106,10 @@ export function applyQuickSearchFormState(state) {
   document.getElementById("quality").value = merged.quality;
   document.getElementById("format").value = merged.format;
   document.getElementById("source").value = merged.source;
-  document.getElementById("category").value = merged.category;
+  const categorySelect = document.getElementById("category");
+  categorySelect.value = merged.category;
+  // A category saved on the other site doesn't exist here.
+  if (categorySelect.selectedIndex === -1) categorySelect.value = "0";
   document.getElementById("dual-audio").checked = merged.dualAudio;
   document.getElementById("season-pack").checked = merged.seasonPack;
   document.getElementById("last-30-days").checked = merged.last30Days;
@@ -1444,11 +1474,7 @@ export function showQuickFilterPopup(options = {}) {
       <div class="qf-field">
         <label class="qf-label" for="category">Category</label>
         <select id="category" class="qf-select">
-          <option value="0">All categories</option>
-          <option value="1">Anime Music Video</option>
-          <option value="2">English-translated</option>
-          <option value="3">Non-English-translated</option>
-          <option value="4">Raw</option>
+          ${quickSearchCategoryOptionsHtml()}
         </select>
       </div>
 
@@ -1715,7 +1741,7 @@ export function showQuickFilterPopup(options = {}) {
     }
 
     const searchQuery = searchParams.join(" ");
-    const categoryParam = category === "0" ? "0_0" : `1_${category}`;
+    const categoryParam = quickSearchCategoryCode(category);
     let targetUrl = `${
       window.location.origin
     }/?f=0&c=${categoryParam}&q=${encodeURIComponent(searchQuery)}`;

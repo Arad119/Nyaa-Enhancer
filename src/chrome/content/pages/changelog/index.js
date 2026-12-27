@@ -34,9 +34,9 @@ export async function showChangelog() {
         <span class="changelog-version">v${currentVersion}</span>
       </div>
       <div class="changelog-content">
-        • Added a save path history to the Send dialog: pick or type a path from a dropdown of the paths you've used with each client, and remove old ones with the × button or the Delete key<br>
-        • The Send dialog now remembers the save path you last picked for each client and uses it for your next sends; leave it empty or pick the "default" entry to use the client's own folder<br>
-        • The Save path field now shows the client's own download folder (from qBittorrent, Transmission or Deluge) as its placeholder, in the Send dialog and in Settings after a connection test
+        • Fixed issue where monitors for an uploader without a keyword were lost when importing a backup or syncing<br>
+        • Fixed issue where a new keyword monitor could disappear if another monitor had been edited from that same search<br>
+        • Fixed issue where synced browsers with a monitored user kept uploading settings to each other over and over (update all your synced browsers)
         <div class="changelog-more">Plus more. <a href="/changelog">See the full changelog</a> for everything that's new.</div>
       </div>
       <div class="changelog-actions">
@@ -101,6 +101,28 @@ export async function handleChangelogPage() {
         </a>.
       </p>
     </header>
+    <div class="version-entry">
+      <h2>
+        Version 1.18.1
+        <a href="https://github.com/Arad119/Nyaa-Enhancer/releases/tag/v1.18.1" target="_blank" class="version-link">
+          <i class="fa fa-github"></i> View Release
+        </a>
+      </h2>
+      <ul>
+        <li>Fixed issue where monitors for an uploader without a keyword were lost when importing a backup or syncing</li>
+        <li>Fixed issue where a new keyword monitor could disappear if another monitor had been edited from that same search</li>
+        <li>Fixed issue where synced browsers with a monitored user kept uploading settings to each other over and over (update all your synced browsers)</li>
+        <li>Fixed issue where single History entries you removed came back after a cloud sync (update all your synced browsers)</li>
+        <li>Fixed issue where torrents loaded with Show more or Auto-load skipped the "Older versions and duplicates" filter and didn't get client status badges</li>
+        <li>Fixed issue where the Settings links in the popup opened a missing page when no Nyaa tab was open</li>
+        <li>Fixed issue where the popup treated other sites as Nyaa when their address contained a Nyaa domain, like a Google search for it</li>
+        <li>Fixed issue where the "On" badge could show on tabs that aren't on Nyaa</li>
+        <li>Fixed issue where sending torrents, AnimeTosho links and cloud sync could fail on older versions of Chrome and other Chromium browsers</li>
+        <li>Fixed issue where keyboard shortcuts still worked behind the anime details popup and the screenshot viewer</li>
+        <li>Corrected the History page, which said nothing is synced even when Cloud Sync includes your history</li>
+        <li>Quick Search on each site now lists their own categories</li>
+      </ul>
+    </div>
     <div class="version-entry">
       <h2>
         Version 1.18.0

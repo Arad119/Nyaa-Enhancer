@@ -10,18 +10,23 @@ export const NYAA_DOMAINS = [
 
 export const NYAA_MATCHES = NYAA_DOMAINS.map((domain) => `*://*.${domain}/*`);
 
-export const NYAA_SETTINGS_EXTENSION_PATH = "pages/settings/index.html";
+// Opened when no Nyaa tab tells us which mirror to use.
+const NYAA_DEFAULT_ORIGIN = "https://nyaa.si";
 
 export function isNyaaSite(url) {
-  return NYAA_DOMAINS.some((domain) => url?.includes(domain));
+  try {
+    const { protocol, hostname } = new URL(url);
+    return (
+      /^https?:$/.test(protocol) &&
+      NYAA_DOMAINS.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`))
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function isExtensionPage() {
-  return typeof location !== "undefined" && location.protocol === "browser-extension:";
-}
-
-export function getNyaaSettingsExtensionUrl() {
-  return browser.runtime.getURL(NYAA_SETTINGS_EXTENSION_PATH);
+  return typeof location !== "undefined" && location.protocol === "moz-extension:";
 }
 
 function canQueryTabs() {
@@ -81,7 +86,7 @@ export async function resolveNyaaSettingsTarget() {
   }
 
   return {
-    url: getNyaaSettingsExtensionUrl(),
+    url: `${NYAA_DEFAULT_ORIGIN}/settings`,
     tabId: null,
     sameTab: false,
   };

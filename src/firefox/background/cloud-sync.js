@@ -34,6 +34,7 @@ import {
   loadHistoryState,
   mergeHistoryState,
 } from "../content/features/history/store.js";
+import { addReplyListener } from "./replies.js";
 
 const PUSH_DELAY_MS = 4000;
 // History changes on every page visit, so it is batched. 20 s stays well
@@ -431,10 +432,20 @@ export async function testCloudSyncConnection(overrides = {}) {
 // (not just the key) keeps a real edit made right afterwards.
 const expectedWrites = new Map();
 
+// Chrome hands stored objects back with their keys in a different order, so
+// values are compared with sorted keys.
+function stableJson(value) {
+  return JSON.stringify(value, (_key, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : item,
+  );
+}
+
 function expectWrites(items) {
   const until = Date.now() + SUPPRESS_WINDOW_MS;
   Object.entries(items).forEach(([key, value]) => {
-    expectedWrites.set(key, { json: JSON.stringify(value), until });
+    expectedWrites.set(key, { json: stableJson(value), until });
   });
 }
 
@@ -442,7 +453,7 @@ function isExpectedWrite(key, change) {
   const expected = expectedWrites.get(key);
   if (!expected) return false;
   expectedWrites.delete(key);
-  return Date.now() <= expected.until && JSON.stringify(change?.newValue) === expected.json;
+  return Date.now() <= expected.until && stableJson(change?.newValue) === expected.json;
 }
 
 function isSyncedKey(key, config) {
@@ -1032,7 +1043,7 @@ export function initCloudSync() {
     });
   });
 
-  browser.runtime.onMessage.addListener((message) => handleCloudSyncMessage(message));
+  addReplyListener((message) => handleCloudSyncMessage(message));
 
   browser.runtime.onStartup?.addListener(() => {
     syncIfStale("check");

@@ -485,6 +485,23 @@ export function shouldHideRowByFilters(row, prefs, historyIndex = null) {
   return false;
 }
 
+// Show more: a loaded row can repeat a release that's already on the page, or
+// replace one, so every row is compared again. Rows are only ever hidden
+// here; a replaced release stays replaced as more rows arrive.
+export function applyDuplicateFilterToLoadedRows(prefs) {
+  if (!prefs.duplicateFilterEnabled) return;
+  const rows = Array.from(
+    document.querySelectorAll("table.torrent-list tbody tr"),
+  ).filter(isNyaaTorrentDataRow);
+  const hideReplaced = prefs.duplicateFilterMode !== "mark";
+  const replacedRows = findReplacedRows(rows);
+  rows.forEach((row) => {
+    const reason = replacedRows.get(row) || null;
+    setDuplicateBadge(row, hideReplaced ? null : reason);
+    if (hideReplaced && reason) row.style.display = "none";
+  });
+}
+
 export async function applyAllTorrentFilters({ notify = false } = {}) {
   const tableBody = document.querySelector("table.torrent-list tbody");
   if (!tableBody) return { newlyHidden: 0, totalHidden: 0 };

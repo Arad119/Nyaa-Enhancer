@@ -119,7 +119,7 @@ function isTypingTarget(target) {
 
 function isDialogOpen() {
   return !!document.querySelector(
-    ".qbt-modal-overlay, .ne-monitor-modal-overlay, .quick-filter-popup, .quick-filter-overlay, .ne-settings-confirm-overlay, .changelog-container",
+    ".qbt-modal-overlay, .ne-monitor-modal-overlay, .quick-filter-popup, .quick-filter-overlay, .ne-settings-confirm-overlay, .changelog-container, .nyaa-enhancer-similar-modal-overlay, .nyaa-enhancer-screenshot-modal",
   );
 }
 

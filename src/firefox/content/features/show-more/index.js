@@ -1,6 +1,8 @@
 import { loadStoredPreferences, savePreferences } from "../../../shared/prefs.js";
 import { handleSettingChange } from "../../core/registry.js";
 import { addCheckboxToTorrentRow, applyKeywordHighlights, applySeaDexToListPage, getQuickSearchClientFilterOptions, getTorrentIdFromRow, getVisibleTorrentDataRows, isNyaaTorrentDataRow, shouldHideRowByFilters, shouldHideRowByQuickSearch, showNotification, syncSelectionToVisibleRows, updateTorrentRowLinkActions, withTorrentTableObserverPaused } from "../../internal.js";
+import { renderClientStatus } from "../client-status/index.js";
+import { applyDuplicateFilterToLoadedRows, neRefreshKeywordCounts } from "../filters/index.js";
 import { getHistoryHashIndex } from "../history/store.js";
 
 export const NE_SHOW_MORE_SKIP_DELAY_MS = 1500;
@@ -263,24 +265,29 @@ export async function fetchAndAppendNyaaPage(tableBody, prefs, signal) {
   const historyIndex = prefs.historyHideFilterEnabled
     ? await getHistoryHashIndex()
     : null;
-  const filterResult = applyFiltersToShowMoreRows(newRows, prefs, historyIndex);
-  const visibleRows = newRows.filter((row) => row.style.display !== "none");
+  applyFiltersToShowMoreRows(newRows, prefs, historyIndex);
+  let visibleRows = [];
 
   await withTorrentTableObserverPaused(async () => {
     newRows.forEach((row) => tableBody.appendChild(row));
+    applyDuplicateFilterToLoadedRows(prefs);
+    visibleRows = newRows.filter((row) => row.style.display !== "none");
     applyKeywordHighlights(newRows, prefs);
     if (visibleRows.length) {
       animateNewTorrentRows(newRows);
       // Resolve AnimeTosho links only after visible rows are in the table.
       resolveAnimetoshoLinksForRows(newRows, prefs);
     }
+    // Also asks the torrent clients about the new rows.
+    renderClientStatus();
   });
 
   syncSelectionToVisibleRows();
+  neRefreshKeywordCounts();
 
   return {
     added: newRows.length,
-    visible: filterResult.visible,
+    visible: visibleRows.length,
     visibleRows,
   };
 }

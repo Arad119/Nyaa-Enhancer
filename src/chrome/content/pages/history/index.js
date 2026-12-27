@@ -459,7 +459,7 @@ export function neHistoryBuildPageHTML(prefs = {}) {
       <h1>History</h1>
       <p class="ne-history-page__subtitle">
         A local log of torrent pages you open, magnets you save, files you download, and torrents you send.
-        Nothing is synced. Enable logging in <a href="/settings">Settings → History</a>.
+        It stays in this browser unless you turn on Include history under Cloud Sync. Enable logging in <a href="/settings">Settings → History</a>.
       </p>
     </header>
 

@@ -686,6 +686,11 @@ function cleanMonitorPending(list) {
     }));
 }
 
+function cleanMonitorUploader(value) {
+  const uploader = typeof value === "string" ? value.trim() : "";
+  return /^[\w.-]{1,64}$/.test(uploader) ? uploader : "";
+}
+
 // Fields shared by user and keyword monitors.
 // Older backups carry what each monitor had seen (pending, lastSeenId);
 // it's kept so the monitor moves it to this device's monitorState.
@@ -774,27 +779,35 @@ const PREF_IMPORT_SANITIZERS = {
   monitoredUsers: (list) =>
     list
       .filter((user) => typeof user?.username === "string" && user.username.trim())
-      .map((user) => ({
-        username: user.username,
-        url: isSitePath(user.url)
-          ? user.url
-          : `/user/${encodeURIComponent(user.username)}`,
-        torrentCount: finiteOr(user.torrentCount, 0),
-        lastDismissedCount: finiteOr(user.lastDismissedCount, 0),
-        ...cleanMonitorCommon(user),
-      })),
+      .map((user) => {
+        const clean = {
+          username: user.username,
+          url: isSitePath(user.url)
+            ? user.url
+            : `/user/${encodeURIComponent(user.username)}`,
+          ...cleanMonitorCommon(user),
+        };
+        // Only old backups have these. Adding them to newer entries would
+        // make the monitor list look edited after every cloud sync.
+        for (const key of ["torrentCount", "lastDismissedCount"]) {
+          if (Number.isFinite(user[key])) clean[key] = user[key];
+        }
+        return clean;
+      }),
   monitoredKeywords: (list) =>
     list
-      .filter((entry) => typeof entry?.keyword === "string" && entry.keyword.trim())
+      // A monitor can watch an uploader without any keyword.
+      .filter(
+        (entry) =>
+          typeof entry?.keyword === "string" &&
+          (entry.keyword.trim() || cleanMonitorUploader(entry.uploader)),
+      )
       .map((entry) => {
         const clean = { keyword: entry.keyword, ...cleanMonitorCommon(entry) };
         if (isSitePath(entry.url)) clean.url = entry.url;
         clean.category = /^\d+_\d+$/.test(entry.category || "") ? entry.category : "0_0";
         clean.filter = ["0", "1", "2"].includes(entry.filter) ? entry.filter : "0";
-        clean.uploader =
-          typeof entry.uploader === "string" && /^[\w.-]{0,64}$/.test(entry.uploader.trim())
-            ? entry.uploader.trim()
-            : "";
+        clean.uploader = cleanMonitorUploader(entry.uploader);
         for (const key of ["lastTorrentId", "lastDismissedTorrentId"]) {
           const value = entry[key];
           if (Number.isFinite(value) || typeof value === "string") {

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nyaa Enhancer: filters, batch actions and upload alerts for Nyaa</title>
+<meta name="description" content="A free, open source browser extension for Nyaa. Filter the list, act on many torrents at once, and see new uploads as they land.">
+<link rel="canonical" href="https://arad119.github.io/Nyaa-Enhancer/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Nyaa Enhancer">
+<meta property="og:description" content="Filter the list, act on many torrents at once, and see new uploads as they land.">
+<meta property="og:image" content="https://arad119.github.io/Nyaa-Enhancer/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#121316">
+<link rel="icon" href="assets/icon.png">
+<link rel="preload" href="assets/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+// Dark is the default. A visitor's own choice is remembered.
+try{if(localStorage.getItem('theme')==='light')document.documentElement.dataset.theme='light'}catch{}
+</script>
+<script src="assets/motion.js" defer></script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#top">Skip to content</a>
+<header class="bar-wrap"><div class="wrap bar">
+ <a class="brand" href="#top"><img src="assets/icon.png" width="30" height="30" alt="">Nyaa Enhancer</a>
+ <nav id="nav" aria-label="Main"><a href="#filters">Filters</a><a href="#clients">Clients</a><a href="#tools">Tools</a><a href="#compare">Compare</a><a href="#questions">Questions</a><a href="https://github.com/Arad119/Nyaa-Enhancer">GitHub</a></nav>
+ <button class="icon-btn" id="theme" aria-label="Use light theme"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="moon" d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg></button>
+ <button class="menu" aria-expanded="false" aria-controls="nav">Menu</button>
+ <a class="btn small" href="#install">Install</a>
+</div></header>
+
+<main id="top">
+<!-- Hero -->
+<div class="wrap hero">
+ <h1>A faster way to use Nyaa</h1>
+ <p class="lead">Nyaa Enhancer is a free browser extension that adds filters, batch actions, upload alerts and torrent client control to the site you already use.</p>
+ <div class="cta"><a class="btn" data-install href="#install">Add to Chrome</a><a class="btn alt" href="https://github.com/Arad119/Nyaa-Enhancer">View on GitHub</a></div>
+ <div class="stage"><div class="win app" id="hero" tabindex="0" role="group" aria-label="Interactive torrent list demo">
+  <div class="acts"><button class="b pri" data-a="copy">Copy</button><button class="b" data-a="download">Download</button><button class="b" data-a="send">Send</button><button class="b" data-a="invert">Invert</button><button class="b" data-a="clear">Clear</button><span class="mute" id="heroCount" aria-live="polite"></span></div>
+  <div class="tr th" aria-hidden="true"><i></i><span>Name</span><span class="r">Size</span><span class="r">Seed</span><span class="r">Leech</span></div>
+  <div class="rows" id="heroRows"></div>
+  <div class="toast" id="heroToast" role="status"></div>
+  <svg class="ghost" id="ghost" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8.2-6.3 1.5-3.2 5.8z" fill="#fff" stroke="#15171c" stroke-width="1.6" stroke-linejoin="round"/></svg>
+ </div></div>
+ <p class="hint"><span class="desk">Go ahead and use it. Tick rows, Shift-click a range, or click in and press <kbd>J</kbd> <kbd>K</kbd> <kbd>X</kbd> <kbd>S</kbd></span><span class="phone">Go ahead and use it. Tick a few rows and press Send.</span> <button class="link" id="replay">Replay the demo</button></p>
+</div>
+
+<!-- Clicks -->
+<section id="clicks"><div class="wrap split">
+ <div><h2>Fifty torrents, three clicks</h2><p class="sub">Tick the first, Shift-click the last, press Copy. It takes the same three clicks for any number of torrents in a row.</p>
+  <label class="big-range"><span>Torrents you want</span><input type="range" id="want" min="3" max="75" value="50"><output id="wantOut">50</output></label></div>
+ <div class="bars" aria-live="polite">
+  <div><div class="barhead"><span>Nyaa on its own</span><b id="aloneN">50</b></div><div class="track"><i id="aloneBar"></i></div></div>
+  <div><div class="barhead"><span>With Nyaa Enhancer</span><b>3</b></div><div class="track on"><i id="withBar"></i></div></div>
+  <p class="mute">Clicks to get every magnet link, one click per link on Nyaa.</p>
+ </div>
+</div></section>
+
+<!-- Filters -->
+<section id="filters"><div class="wrap">
+ <div class="top"><h2>Filter it down to what you'd actually pick</h2><p class="sub">These controls work. Change a few and watch the list respond, the same way it does on Nyaa.</p></div>
+ <div class="win play">
+  <div class="meter"><p><b id="fCount">16</b> of 16 torrents visible</p><div class="cells" id="fCells" aria-hidden="true"></div><button class="link" id="fReset">Reset all</button></div>
+  <div class="panel" id="panel">
+   <div class="fld"><span class="lab">Presets</span><div class="chips" id="presets"></div></div>
+   <label class="line">Hide dead torrents<input type="checkbox" class="sw" id="fDead"></label>
+   <label class="line">Hide older versions<input type="checkbox" class="sw" id="fOld"></label>
+   <div class="fld" role="group" aria-label="Resolution"><span class="lab">Resolution</span><div class="chips" data-set="res"><button class="chip">2160p</button><button class="chip">1080p</button><button class="chip">720p</button><button class="chip">480p</button></div></div>
+   <div class="fld" role="group" aria-label="Codec"><span class="lab">Codec</span><div class="chips" data-set="codec"><button class="chip">HEVC</button><button class="chip">AV1</button><button class="chip">AVC</button></div></div>
+   <div class="fld"><span class="lab">File size <em id="sizeOut"></em></span><div class="dual" id="size"><i></i><input type="range" min="0" max="8" value="0" aria-label="Smallest size"><input type="range" min="0" max="8" value="8" aria-label="Largest size"></div></div>
+   <label class="fld"><span class="lab">Minimum seeders <em id="seedOut">0</em></span><input type="range" id="fSeed" min="0" max="200" step="5" value="0"></label>
+   <form class="fld" id="kwForm"><span class="lab">Keywords</span><div class="kwrow"><div class="seg" role="group" aria-label="Keyword type"><button type="button" class="on" aria-pressed="true" data-kw="block">Block</button><button type="button" aria-pressed="false" data-kw="need">Require</button></div><input class="inp" id="kw" aria-label="Keyword or regular expression" placeholder="Word or /regex/" autocomplete="off" spellcheck="false"><button class="b">Add</button></div><p class="note" id="kwNote">Try kino, or /(akira|suzume)/</p><div class="chips" id="kws"></div></form>
+  </div>
+  <div class="results" id="results"></div>
+ </div>
+</div></section>
+
+<!-- Send -->
+<section id="clients"><div class="wrap">
+ <div class="top"><h2>Send it to any machine you own</h2><p class="sub">Works with qBittorrent, Transmission and Deluge, with up to 10 client profiles. Pick where these go.</p></div>
+ <div class="win send" id="send">
+  <svg class="wires" id="wires" aria-hidden="true"></svg>
+  <div class="stack"><p class="lab">Selected torrents</p><div id="stack"></div><button class="b pri wide" id="sendGo">Send</button><p class="note" id="sendNote" role="status"></p></div>
+  <div class="hosts" id="hosts"></div>
+ </div>
+ <div class="three"><p><b>Remembers your folders.</b> The save path you pick for a client is offered again next time.</p><p><b>Files it properly.</b> Set categories and tags in qBittorrent, and labels in Transmission and Deluge.</p><p><b>Asks only if you want it to.</b> Send to your default clients straight away, or choose each time.</p></div>
+</div></section>
+
+<!-- Tools -->
+<section id="tools"><div class="wrap">
+ <div class="top"><h2>A tool for each part of the routine</h2><p class="sub">Every card below is live. Press things.</p></div>
+ <div class="bento">
+  <article class="card w3" id="mon"><h3>Get told about new uploads</h3><p>Monitor an uploader, a keyword or a whole search. Checks run while you browse, as often as every 5 minutes.</p>
+   <div class="mini"><div class="mhead"><span>Monitored <em class="pill" id="monN">0</em></span><button class="b" id="monGo">Check now</button></div><div class="mlist" id="monList"></div></div></article>
+  <article class="card w3" id="stat"><h3>See what your client is doing</h3><p>Each torrent in the list shows its live status. Click a badge to pause or resume it.</p><div class="mini"><div class="mlist" id="statList"></div></div></article>
+  <article class="card w4" id="hl"><div class="cols"><div><h3>Make the good ones stand out</h3><p>Give a word its own color and matching rows light up. Regular expressions work too.</p><label class="fld"><span class="lab">Keyword</span><input class="inp full" id="hlKw" value="AV1" autocomplete="off" spellcheck="false"></label><div class="sws" id="hlCol" role="group" aria-label="Highlight color"></div></div><div class="mini tight" id="hlList"></div></div></article>
+  <article class="card w2" id="keys"><h3>Drive it from the keyboard</h3><p>Click the list, then use the keys. All 16 shortcuts can be changed.</p><div class="mini tight" id="keyList" tabindex="0" role="group" aria-label="Keyboard demo list"></div><div class="keys" id="keyPad"></div></article>
+  <article class="card w3" id="qs"><h3>Search every name a title has</h3><p>Quick Search fills in alternate titles and writes the query for you.</p><div class="fld"><span class="lab">Title</span><div class="chips" id="qsT"></div></div><div class="fld"><span class="lab">Add</span><div class="chips" id="qsO"></div></div><div class="query" id="qsOut" aria-live="polite"></div></article>
+  <article class="card w3" id="vibe"><h3>Find something with the same vibe</h3><p>The Similar tab ranks titles by shared genres, tags and studio. You decide what counts most.</p><div class="mix"><div class="mixbar" id="mixBar"><i></i><i></i><i></i></div><div class="dual" id="mix"><input type="range" min="0" max="100" value="50" aria-label="End of the genres share"><input type="range" min="0" max="100" value="85" aria-label="End of the tags share"></div><p class="mixlab" id="mixLab"></p></div><div class="mlist" id="vibeList"></div><p class="note">Example scores for someone who just finished Frieren.</p></article>
+ </div>
+</div></section>
+
+<!-- Torrent page -->
+<section id="pages"><div class="wrap">
+ <div class="top"><h2>Look closer before you download</h2><p class="sub">Torrent pages gain tabs filled in from the sites that know the release. Open a few.</p></div>
+ <div class="win tp"><div class="tphead"><button class="cp" data-copy="Title"><b>[OpenReel] Your Name v2 2160p HEVC</b></button><em class="pill ok">SeaDex best release</em><button class="cp mute" data-copy="Info hash">Click the title or this info hash to copy it</button></div>
+  <div class="tabs" role="tablist" aria-label="Torrent page tabs" id="tpTabs"></div><div class="tpbody" id="tpBody"></div><div class="toast" id="tpToast" role="status"></div></div>
+</div></section>
+
+<!-- Compare -->
+<section id="compare"><div class="wrap">
+ <div class="top"><h2>What it adds to Nyaa</h2><p class="sub">The same site, before and after.</p></div>
+ <div class="seg big" id="cmpSeg" role="group" aria-label="Show part of the comparison"></div>
+ <table class="cmp"><thead><tr><th scope="col">Task</th><th scope="col">Nyaa on its own</th><th scope="col">With Nyaa Enhancer</th></tr></thead><tbody id="cmpBody"></tbody></table>
+</div></section>
+
+<!-- Privacy -->
+<section id="privacy"><div class="wrap split">
+ <div><h2>See exactly who it talks to</h2><p class="sub">Turn features on and off to see which sites your browser contacts. Nothing ever goes to the developer: there are no analytics or accounts, and the developer runs no servers.</p><div id="prvOpts" class="prv"></div><p><a href="https://github.com/Arad119/Nyaa-Enhancer/blob/main/PRIVACY.md">Read the privacy policy</a></p></div>
+ <div class="card prvcard"><p class="lab">Your browser contacts</p><div class="mlist" id="prvList" aria-live="polite"></div><p class="lab" style="margin-top:26px">Stays on this device</p><p>Logins, API keys, keyword lists, monitors and History, unless you turn on Cloud Sync. Simple on/off settings follow your browser’s own sync, if you use it.</p></div>
+</div></section>
+
+<!-- Everything -->
+<section id="all"><div class="wrap">
+ <div class="top row"><div><h2>And the rest of it</h2><p class="sub"><b id="allN">0</b> features to look through.</p></div><input class="inp search" type="search" id="allQ" placeholder="Find a feature" aria-label="Find a feature"></div>
+ <dl class="all" id="allList"></dl><p class="none" id="allNone" role="status" hidden>No feature matches that. Try a shorter word.</p>
+</div></section>
+
+<!-- Install -->
+<section id="install"><div class="wrap">
+ <div class="top"><h2>Install it in a minute</h2><p class="sub">Free on all three stores. Open Nyaa afterwards and look for the green "On" badge on the toolbar icon.</p></div>
+ <div class="stores"><a data-b="chrome" href="https://chromewebstore.google.com/detail/nyaa-enhancer/donibkpnifppkihgmnoocogmmbbocpdd"><strong>Chrome</strong><span>Open Chrome Web Store</span></a><a data-b="firefox" href="https://addons.mozilla.org/en-US/firefox/addon/nyaa-enhancer/"><strong>Firefox</strong><span>Open Firefox Add-ons</span></a><a data-b="edge" href="https://microsoftedge.microsoft.com/addons/detail/nyaa-enhancer/cpkcppifogblfgbggdeljjnibjfcdakf"><strong>Edge</strong><span>Open Edge Add-ons</span></a></div>
+ <div class="source"><div><h3>Or install from source</h3><p class="sub">The repository always has the newest version.</p><div class="seg" id="srcSeg" role="group" aria-label="Browser"><button class="on" aria-pressed="true" data-src="c">Chromium browsers</button><button aria-pressed="false" data-src="f">Firefox</button></div></div><ol class="steps" id="srcSteps"></ol></div>
+</div></section>
+
+<!-- Questions -->
+<section id="questions"><div class="wrap split qa">
+ <h2>Questions</h2>
+ <div class="faq">
+  <details><summary>Which sites does it work on?</summary><div><p>nyaa.si, nya.iss.one, nyaa.ink, nyaa.land, nyaa.digital, ny.iss.one and nyaa.media.</p></div></details>
+  <details><summary>How do I connect my torrent client?</summary><div><ol><li>Click the extension icon and open Torrent Client</li><li>Choose qBittorrent, Transmission or Deluge, then enter its address and login</li><li>Press Test Connection, then Save</li></ol><p>For qBittorrent, turn off CSRF protection under Options, Web UI.</p></div></details>
+  <details><summary>Do I need a torrent client or any accounts?</summary><div><p>No. Filters, batch copy and download, monitoring and Quick Search work without either. API keys are optional and only needed for ameNZB and TMDB.</p></div></details>
+  <details><summary>Can I turn off the parts I don't use?</summary><div><p>Yes. The extension adds a Settings page to Nyaa's navbar with a switch for each part and a search box to find it.</p></div></details>
+  <details><summary>Can I use the same settings in several browsers?</summary><div><p>Export them to a file and import it elsewhere, or turn on Cloud Sync with your own WebDAV storage, such as Nextcloud, Synology or Koofr.</p></div></details>
+  <details><summary>Is it free?</summary><div><p>Yes, and open source under GPLv3. Found a problem? <a href="https://github.com/Arad119/Nyaa-Enhancer/issues">Open an issue on GitHub</a>.</p></div></details>
+ </div>
+</div></section>
+
+<div class="wrap"><div class="final"><h2>Your next visit to Nyaa could be a short one</h2><div class="cta"><a class="btn" data-install href="#install">Add to Chrome</a><a class="btn alt" href="https://github.com/Arad119/Nyaa-Enhancer">View on GitHub</a></div></div></div>
+</main>
+<footer><div class="wrap"><p>Open source under GPLv3. An independent project, not affiliated with Nyaa.</p><a href="https://github.com/Arad119/Nyaa-Enhancer">GitHub</a><a href="https://github.com/Arad119/Nyaa-Enhancer/issues">Report a problem</a><a href="https://github.com/Arad119/Nyaa-Enhancer/blob/main/PRIVACY.md">Privacy</a></div></footer>
+</body>
+</html>

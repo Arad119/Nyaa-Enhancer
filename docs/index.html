@@ -18,9 +18,12 @@
 <script>
 // Dark is the default. A visitor's own choice is remembered.
 try{if(localStorage.getItem('theme')==='light')document.documentElement.dataset.theme='light'}catch{}
+// Keeps the hero hidden until site.js animates it in, so it never flashes first
+document.documentElement.classList.add('intro');
 </script>
 <script src="assets/motion.js" defer></script>
 <script src="assets/site.js" defer></script>
+<meta name="google-site-verification" content="9-5FklGrG9D2dYJx1H7L3q-KZ6XKpGulKHGLyr4Miwg" />
 </head>
 <body>
 <a class="skip" href="#top">Skip to content</a>

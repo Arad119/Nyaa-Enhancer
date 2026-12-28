@@ -86,6 +86,9 @@ nav{display:flex;gap:24px}nav a{color:var(--mute);text-decoration:none;font-size
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 
 /* Hero */
+/* Hidden until the entrance starts. Shows by itself after 3s if the scripts don't load. */
+@media(prefers-reduced-motion:no-preference){.intro :is(.hero h1,.hero .lead,.hero .cta,#hero){opacity:0;animation:show 0s 3s forwards}}
+@keyframes show{to{opacity:1}}
 .hero{text-align:center;padding-top:clamp(52px,7vw,96px)}
 .hero h1 span{display:inline-block}
 .lead{color:var(--mute);font-size:clamp(1.12rem,1.7vw,1.32rem);line-height:1.5;max-width:33em;margin:24px auto 30px;text-wrap:balance}

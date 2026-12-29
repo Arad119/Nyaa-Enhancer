@@ -3,6 +3,9 @@
 const M = window.Motion;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || !M;
+// Entrances play on a first visit only. On a refresh the browser keeps the old page up until the
+// new one is ready, so hiding and replaying everything would look like a flash.
+const enter = !calm && !['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type);
 const spring = { type: 'spring', stiffness: 420, damping: 34 }, soft = { type: 'spring', stiffness: 170, damping: 24 };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -109,16 +112,17 @@ const size = mb => mb >= 1000 ? (mb / 1000).toFixed(1) + ' GiB' : mb + ' MiB';
   };
   ['pointerdown', 'keydown', 'pointerenter'].forEach(t => app.addEventListener(t, stop));
   $('#replay').onclick = () => { if (calm) { act('clear'); click(0); click(3, true); act('send'); } else { app.scrollIntoView({ block: 'nearest' }); play(); } };
-  if (calm) { root.classList.remove('intro'); click(0); click(2); return; }
+  if (calm) { click(0); click(2); return; }
 
   const h1 = $('h1'); h1.setAttribute('aria-label', h1.textContent); h1.innerHTML = h1.textContent.split(' ').map(w => `<span aria-hidden="true">${w}</span>`).join(' ');
-  // Hide each part itself, then lift the page-load hiding from the head script
-  [...$$('span', h1), ...$$('.hero .lead, .hero .cta'), app, ...rows.map(r => r.n)].forEach(n => { n.style.opacity = 0; });
-  root.classList.remove('intro');
+  if (enter) {
+  [...$$('span', h1), ...$$('.hero .lead, .hero .cta, .hint'), app, ...rows.map(r => r.n)].forEach(n => { n.style.opacity = 0; });
   M.animate($$('span', h1), { opacity: [0, 1], y: [34, 0] }, { ...soft, delay: M.stagger(.06) });
   M.animate('.hero .lead, .hero .cta', { opacity: [0, 1], y: [16, 0] }, { ...soft, delay: M.stagger(.09, { startDelay: .28 }) });
   M.animate(app, { opacity: [0, 1], y: [70, 0], rotateX: [18, 0] }, { type: 'spring', stiffness: 75, damping: 18, delay: .35 });
   M.animate(rows.map(r => r.n), { opacity: [0, 1], x: [-18, 0] }, { ...soft, delay: M.stagger(.045, { startDelay: .6 }) });
+  M.animate('.hint', { opacity: [0, 1] }, { duration: .4, delay: 1.1 });
+  }
   let begun = false; M.inView(app, () => { if (!begun) { begun = true; setTimeout(() => { if (!app.matches(':hover,:focus-within')) play(); }, 1700); } }, { amount: .4 });
 })();
 
@@ -126,8 +130,8 @@ const size = mb => mb >= 1000 ? (mb / 1000).toFixed(1) + ' GiB' : mb + ' MiB';
 (() => {
   const w = $('#want'), set = () => { const n = +w.value; $('#wantOut').textContent = n; $('#aloneN').textContent = n; go($('#aloneBar'), { scaleX: n / 75 }, spring); go($('#withBar'), { scaleX: 3 / 75 }, spring); };
   w.oninput = set; set();
-  if (!calm) { $('#aloneN').textContent = 3; M.animate('#aloneBar', { scaleX: 3 / 75 }, { duration: 0 }); }
-  if (!calm) M.inView('#clicks', () => { const n = +w.value; M.animate(3, n, { duration: 1.1, ease: 'easeOut', onUpdate: v => { if (document.activeElement !== w) $('#aloneN').textContent = Math.round(v); } }); M.animate('#aloneBar', { scaleX: [3 / 75, n / 75] }, { duration: 1.1, ease: 'easeOut' }); }, { amount: .5 });
+  if (enter) { $('#aloneN').textContent = 3; M.animate('#aloneBar', { scaleX: 3 / 75 }, { duration: 0 }); }
+  if (enter) M.inView('#clicks', () => { const n = +w.value; M.animate(3, n, { duration: 1.1, ease: 'easeOut', onUpdate: v => { if (document.activeElement !== w) $('#aloneN').textContent = Math.round(v); } }); M.animate('#aloneBar', { scaleX: [3 / 75, n / 75] }, { duration: 1.1, ease: 'easeOut' }); }, { amount: .5 });
 })();
 
 /* Filters */
@@ -310,9 +314,13 @@ const size = mb => mb >= 1000 ? (mb / 1000).toFixed(1) + ' GiB' : mb + ' MiB';
 $$('details').forEach(d => { const body = $('div', d); $('summary', d).onclick = e => { if (calm) return; e.preventDefault(); d._a?.stop(); if (!d.open || d.classList.contains('closing')) { d.classList.remove('closing'); const h = d.open ? body.offsetHeight : 0; d.open = true; body.style.height = ''; const to = body.scrollHeight; d._a = M.animate(body, { height: [h + 'px', to + 'px'] }, { duration: .25, ease: 'easeOut' }); d._a.then(() => { if (!d.classList.contains('closing')) body.style.height = ''; }); } else { d.classList.add('closing'); d._a = M.animate(body, { height: [body.offsetHeight + 'px', '0px'] }, { duration: .2, ease: 'easeOut' }); d._a.then(() => { if (d.classList.contains('closing')) { d.open = false; d.classList.remove('closing'); body.style.height = ''; } }); } }; });
 
 /* Demo windows and cards settle into place the first time they're seen */
-if (!calm) {
+if (enter) {
   $$('#filters .win, #clients .win, #pages .win, .bento .card, .stores a, .final').forEach(n => { n.style.opacity = 0; M.inView(n, () => { const col = n.matches('.card, .stores a') ? [...n.parentElement.children].filter(c => c.offsetTop === n.offsetTop).indexOf(n) : 0; M.animate(n, { opacity: [0, 1], y: [44, 0], scale: [.975, 1] }, { ...soft, delay: col * .08 }).then(() => { n.style.transform = ''; }); }, { margin: '0px 0px -8% 0px' }); });
   $$('#cmpBody tr').forEach(r => { r.style.opacity = 0; });
   M.inView('.cmp', () => { M.animate('#cmpBody tr:not([hidden])', { opacity: [0, 1], y: [12, 0] }, { duration: .3, delay: M.stagger(.035) }); }, { margin: '0px 0px -15% 0px' });
 }
+
+/* Everything is built: go to the linked section, then show the page */
+if (enter && location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
+root.classList.remove('intro');
 })();

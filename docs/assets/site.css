@@ -5,7 +5,7 @@
 :root[data-theme=light]{--page:#f5f6f8;--card:#fff;--raise:#e3e7ee;--hover:#d3d9e4;--line:#dfe3ea;--edge:#c5cbd6;--box:#858c9a;--ink:#15171c;--mute:#59606e;--ac:#2a62d8;--ach:#1f50b8;--on:#fff;--sel:#e4ecfd;--selh:#d8e4fc;--ok:#0d6233;--warn:#8d5c00;--no:#a82a22;--vio:#7443cf;--btn:#15171c;--btnt:#fff;--glow:#9dbcff;--shadow:0 30px 70px #24365c29;--thumb:#fff;color-scheme:light}
 
 *{box-sizing:border-box;margin:0}
-html{scroll-behavior:smooth;scroll-padding-top:92px}
+html{scroll-padding-top:92px}html:not(.intro){scroll-behavior:smooth}
 body{font:400 17px/1.6 Geist,system-ui,sans-serif;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased;overflow-x:clip}
 h1,h2{font-weight:600;letter-spacing:-.045em;line-height:1.04;text-wrap:balance}
 h1{font-size:clamp(2.7rem,6.8vw,5.2rem);line-height:1}
@@ -86,8 +86,8 @@ nav{display:flex;gap:24px}nav a{color:var(--mute);text-decoration:none;font-size
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 
 /* Hero */
-/* Hidden until the entrance starts. Shows by itself after 3s if the scripts don't load. */
-@media(prefers-reduced-motion:no-preference){.intro :is(.hero h1,.hero .lead,.hero .cta,#hero){opacity:0;animation:show 0s 3s forwards}}
+/* Hidden until site.js has built the page. Shows by itself after 3s if the scripts don't load. */
+.intro main>*{opacity:0;animation:show 0s 3s forwards}
 @keyframes show{to{opacity:1}}
 .hero{text-align:center;padding-top:clamp(52px,7vw,96px)}
 .hero h1 span{display:inline-block}

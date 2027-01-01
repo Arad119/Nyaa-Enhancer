@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Nyaa Enhancer** · Last updated: December 3, 2026
+**Nyaa Enhancer** · Last updated: January 1, 2027
 
 Nyaa Enhancer is a browser extension for Chrome, Edge and Firefox that adds features to Nyaa and its mirror sites. This policy explains what the extension does with information. In short, **it does not collect, store, sell or share any personal data**. The developer has no servers, no analytics and no way to see anything you do with the extension.
 

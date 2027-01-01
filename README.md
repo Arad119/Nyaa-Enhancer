@@ -73,7 +73,7 @@ Nyaa Enhancer is a browser extension that turns Nyaa into a faster torrent workf
 - [ameNZB](https://amenzb.moe) - NZB release metadata
 - [nekoBT](https://nekobt.to) - Release metadata
 - [Tsukihime](https://tsukihime.org) - Release metadata and MediaInfo
-- [SeaDex](https://releases.moe) - Best/alternate release highlighting
+- [SeaDex](https://seadex.moe) - Best/alternate release highlighting
 - [Tenrai](https://api.tenrai.org) - Quick Search autocomplete (default, no API key needed), Similar identification, MAL recommendations, and vibe data
 - [AniList](https://docs.anilist.co) - Similar relations, recommendations, and details
 - [AnimeAPI](https://github.com/nattadasu/animeApi) - Cross-site ID mapping for Similar and Quick Search aliases

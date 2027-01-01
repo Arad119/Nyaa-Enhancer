@@ -10,6 +10,9 @@ export const NE_SHOW_MORE_AUTO_DELAY_MS = 2500;
 export const NE_SHOW_MORE_AUTO_DELAY_MIN_MS = 100;
 export const NE_SHOW_MORE_AUTO_DELAY_MAX_MS = 60000;
 export const NE_SHOW_MORE_RATE_LIMIT_COOLDOWN_MS = 60000;
+// Auto-load waits this long after a failed page, doubling up to a minute.
+const NE_SHOW_MORE_RETRY_MS = 5000;
+const NE_SHOW_MORE_FETCH_TIMEOUT_MS = 30000;
 export const NE_SHOW_MORE_UNTIL_DEFAULT = 150;
 export const NE_SHOW_MORE_UNTIL_MAX = 1000;
 export const NE_SHOW_MORE_UNTIL_CHIPS = [25, 50, 150, 250, 500, 1000];
@@ -217,21 +220,37 @@ export function prepareImportedShowMoreRow(sourceRow, pageNumber, prefs) {
   return row;
 }
 
+async function fetchNyaaPageHtml(url, signal) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal?.aborted) onAbort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(onAbort, NE_SHOW_MORE_FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      credentials: "include",
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const error = new Error(`Failed to load page (${response.status})`);
+      error.status = response.status;
+      throw error;
+    }
+    return await response.text();
+  } catch (error) {
+    // Only the caller's own abort counts as cancelled; a timeout is a failure.
+    if (controller.signal.aborted && !signal?.aborted) throw new Error("Timed out");
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
 export async function fetchAndAppendNyaaPage(tableBody, prefs, signal) {
   const nextPage = neShowMoreState.currentPage + 1;
   const nextUrl = buildNyaaPageUrl(nextPage);
-  const response = await fetch(nextUrl, {
-    credentials: "include",
-    signal,
-  });
-
-  if (!response.ok) {
-    const error = new Error(`Failed to load page (${response.status})`);
-    error.status = response.status;
-    throw error;
-  }
-
-  const html = await response.text();
+  const html = await fetchNyaaPageHtml(nextUrl, signal);
   if (signal?.aborted) {
     throw new DOMException("Aborted", "AbortError");
   }
@@ -255,6 +274,7 @@ export async function fetchAndAppendNyaaPage(tableBody, prefs, signal) {
   }
 
   neShowMoreState.currentPage = nextPage;
+  autoLoadFailures = 0;
   neShowMoreState.hasMore =
     sourceRows.length > 0 && documentHasNextNyaaPage(doc, nextPage);
 
@@ -291,6 +311,8 @@ export async function fetchAndAppendNyaaPage(tableBody, prefs, signal) {
     visibleRows,
   };
 }
+
+let autoLoadFailures = 0;
 
 export async function loadNextNyaaResultsPage({ auto = false, signal } = {}) {
   if (neShowMoreState.loading || !neShowMoreState.hasMore) return;
@@ -379,6 +401,16 @@ export async function loadNextNyaaResultsPage({ auto = false, signal } = {}) {
       );
     } else if (!auto) {
       showNotification("Failed to load more results. Please try again.", false);
+    } else {
+      // The page stays the next one to load, so without a pause the loop
+      // would ask a struggling site for it again and again.
+      const waitMs = Math.min(
+        NE_SHOW_MORE_RETRY_MS * 2 ** autoLoadFailures,
+        NE_SHOW_MORE_RATE_LIMIT_COOLDOWN_MS,
+      );
+      autoLoadFailures++;
+      pauseShowMoreAuto(waitMs);
+      window.setTimeout(() => scheduleAutoShowMore(), waitMs + 50);
     }
   } finally {
     neShowMoreState.loading = false;

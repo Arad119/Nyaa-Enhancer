@@ -1,7 +1,11 @@
 import { loadStoredPreferences } from "../../../shared/prefs.js";
-import { getInfoHashFromMagnet, isNyaaTorrentDataRow } from "../../internal.js";
+import { getInfoHashFromMagnet, isFetchOk, isNyaaTorrentDataRow } from "../../internal.js";
 
 // ── SeaDex (Best Release Highlighting) ──────────────────────────────────────
+
+// SeaDex moved here from releases.moe, which redirects. It allows requests
+// from any origin, so it needs no host permission.
+export const SEADEX_DOMAIN = "seadex.moe";
 
 export let seaDexStylesInjected = false;
 export let seaDexViewFetchInProgress = false;
@@ -39,6 +43,34 @@ export async function seaDexFetch(url) {
   });
 }
 
+// SeaDex answers 400 "Query string is too large" above about 2,000
+// characters, which is 32 hashes; a Nyaa page has 75.
+const SEADEX_HASHES_PER_REQUEST = 30;
+
+// The SeaDex records for these hashes. A part that fails is left out, so the
+// other rows are still highlighted.
+async function fetchSeaDexTorrents(infoHashes) {
+  const unique = [...new Set(infoHashes)];
+  const items = [];
+  for (let i = 0; i < unique.length; i += SEADEX_HASHES_PER_REQUEST) {
+    const filter = unique
+      .slice(i, i + SEADEX_HASHES_PER_REQUEST)
+      .map((infoHash) => `infoHash="${infoHash}"`)
+      .join("||");
+    const result = await seaDexFetch(
+      `https://${SEADEX_DOMAIN}/api/collections/torrents/records` +
+        `?filter=${encodeURIComponent(filter)}&skipTotal=true&perPage=200`,
+    );
+    if (!isFetchOk(result)) continue;
+    try {
+      items.push(...(JSON.parse(result.text).items || []));
+    } catch {
+      /* not JSON: skip this part */
+    }
+  }
+  return items;
+}
+
 export async function applySeaDexToListPage(targetRows = null) {
   const rows = targetRows
     ? Array.from(targetRows)
@@ -62,31 +94,14 @@ export async function applySeaDexToListPage(targetRows = null) {
     });
   }
 
-  const filterParam = validEntries
-    .map(({ infoHash }) => `infoHash="${infoHash}"`)
-    .join("||");
-
-  const apiUrl =
-    `https://releases.moe/api/collections/torrents/records` +
-    `?filter=${encodeURIComponent(filterParam)}&skipTotal=true&perPage=75`;
-
-  const result = await seaDexFetch(apiUrl);
-  if (!result?.ok) return;
-
-  let json;
-  try {
-    json = JSON.parse(result.text);
-  } catch {
-    return;
-  }
-
-  if (!json.items?.length) return;
+  const items = await fetchSeaDexTorrents(validEntries.map(({ infoHash }) => infoHash));
+  if (!items.length) return;
 
   const bestHashes = new Set(
-    json.items.filter((t) => t.isBest).map((t) => t.infoHash.toLowerCase()),
+    items.filter((t) => t.isBest).map((t) => t.infoHash.toLowerCase()),
   );
   const altHashes = new Set(
-    json.items.filter((t) => !t.isBest).map((t) => t.infoHash.toLowerCase()),
+    items.filter((t) => !t.isBest).map((t) => t.infoHash.toLowerCase()),
   );
 
   for (const { element, infoHash } of validEntries) {
@@ -108,7 +123,7 @@ export async function applySeaDexToViewPage() {
     if (!infoHash) return;
 
     const apiUrl =
-      `https://releases.moe/api/collections/entries/records` +
+      `https://${SEADEX_DOMAIN}/api/collections/entries/records` +
       `?filter=${encodeURIComponent(`trs.infoHash?="${infoHash}"`)}&expand=trs&skipTotal=true`;
 
     const result = await seaDexFetch(apiUrl);
@@ -147,7 +162,7 @@ export async function applySeaDexToViewPage() {
         seaDexBtn.style.marginLeft = "10px";
         seaDexBtn.addEventListener("click", () => {
           window.open(
-            `https://releases.moe/${entry.alID}`,
+            `https://${SEADEX_DOMAIN}/${entry.alID}`,
             "_blank",
             "noopener,noreferrer",
           );

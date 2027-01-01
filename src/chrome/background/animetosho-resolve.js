@@ -25,19 +25,39 @@ const DEFAULT_BACKOFF_MS = 5000;
 const MAX_BACKOFF_MS = 60000;
 const RATE_LIMIT_STRIKES = 3;
 const MIN_BLOCK_MS = 10000;
+// animetosho.net takes about 90 page lookups at once, then about 5 a second.
+// Staying under that means long lists (Auto-load) get every link, a little
+// later, instead of running into 429s and losing the rest.
+const VIEW_BURST = 80;
+const VIEW_PER_SECOND = 4;
+const REQUEST_TIMEOUT_MS = 25000;
 
 const INFO_HASH = /^[a-f0-9]{40}$/;
 const VIEW_PATH = /^\/view\/(\d+)\/?$/;
 
-function createQueue(concurrency) {
+function createQueue(concurrency, { burst = Infinity, perSecond = 0 } = {}) {
   let active = 0;
   let resumeAt = 0;
   let timer = 0;
   const waiting = [];
+  let tokens = burst;
+  let refilledAt = Date.now();
+
+  // How long until the pace allows another request (0 = now).
+  function paceWait() {
+    if (!perSecond) return 0;
+    const now = Date.now();
+    tokens = Math.min(burst, tokens + ((now - refilledAt) / 1000) * perSecond);
+    refilledAt = now;
+    return tokens >= 1 ? 0 : Math.ceil(((1 - tokens) / perSecond) * 1000);
+  }
 
   function pump() {
-    while (active < concurrency && waiting.length) {
-      const wait = resumeAt - Date.now();
+    // After a 429, one request at a time until AT answers again.
+    while (active < (strikes ? 1 : concurrency) && waiting.length) {
+      // While blocked, lookups fail without a request, so they needn't wait.
+      const blocked = Date.now() < blockedUntil;
+      const wait = blocked ? 0 : Math.max(resumeAt - Date.now(), paceWait());
       if (wait > 0) {
         if (!timer) {
           timer = setTimeout(() => {
@@ -48,6 +68,7 @@ function createQueue(concurrency) {
         return;
       }
       const { task, resolve } = waiting.shift();
+      if (!blocked) tokens--;
       active++;
       Promise.resolve()
         .then(task)
@@ -66,9 +87,11 @@ function createQueue(concurrency) {
   let blockedUntil = 0;
 
   return {
-    run(task) {
+    // urgent: ahead of the list rows, for the torrent page being looked at.
+    run(task, urgent = false) {
       return new Promise((resolve) => {
-        waiting.push({ task, resolve });
+        if (urgent) waiting.unshift({ task, resolve });
+        else waiting.push({ task, resolve });
         pump();
       });
     },
@@ -76,7 +99,11 @@ function createQueue(concurrency) {
       return Date.now() < blockedUntil;
     },
     rateLimited(ms) {
+      // Requests already on their way when the limit hit count as one strike.
+      const alreadyPaused = Date.now() < resumeAt;
       resumeAt = Math.max(resumeAt, Date.now() + ms);
+      tokens = Math.min(tokens, 0);
+      if (alreadyPaused) return;
       strikes++;
       if (strikes >= RATE_LIMIT_STRIKES) {
         blockedUntil = Math.max(blockedUntil, Date.now() + Math.max(ms, MIN_BLOCK_MS));
@@ -89,7 +116,7 @@ function createQueue(concurrency) {
   };
 }
 
-const viewQueue = createQueue(6);
+const viewQueue = createQueue(6, { burst: VIEW_BURST, perSecond: VIEW_PER_SECOND });
 const hashQueue = createQueue(1);
 
 function retryAfterMs(response) {
@@ -116,11 +143,14 @@ function viewIdFromUrl(url) {
 }
 
 // One request through a queue. 429s pause that queue and try again.
-async function queuedRequest(queue, url, method, parse) {
+async function queuedRequest(queue, url, method, parse, urgent = false) {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     const result = await queue.run(async () => {
       if (queue.isBlocked()) return { blocked: true };
-      const response = await fetch(url, { method });
+      const response = await fetch(url, {
+        method,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       if (response.status === 429) {
         queue.rateLimited(retryAfterMs(response));
         return { rateLimited: true };
@@ -129,7 +159,7 @@ async function queuedRequest(queue, url, method, parse) {
       if (response.status === 404) return { notFound: true };
       if (!response.ok) return { error: `HTTP ${response.status}` };
       return parse(response);
-    });
+    }, urgent);
     if (result.blocked) return { error: "rate_limited" };
     if (!result.rateLimited) return result;
   }
@@ -142,20 +172,20 @@ function lookupAtPage(url, includeHtml) {
     const viewId = viewIdFromUrl(response.url);
     if (!viewId) return { notFound: true };
     return { viewId, html: includeHtml ? await response.text() : undefined };
-  });
+  }, includeHtml);
 }
 
 // Fallback by info hash, for a torrent AT has under another source. Uses the
 // feed API: slow, but animetosho.net's own /search answers 429 right after a
 // page of /view/n lookups, so it would fail exactly when it's needed.
-function lookupHashInFeed(infoHash) {
+function lookupHashInFeed(infoHash, urgent) {
   const url = `${FEED_ORIGIN}/json/v1/releases?info_hash=${infoHash}&limit=1`;
   return queuedRequest(hashQueue, url, "GET", async (response) => {
     const json = await response.json().catch(() => null);
     if (!json?.ok) return { error: "bad_response" };
     const id = json.data?.[0]?.id;
     return id != null ? { viewId: String(id) } : { notFound: true };
-  });
+  }, urgent);
 }
 
 let cache = null;
@@ -265,7 +295,7 @@ async function lookup(nyaaId, infoHash, includeHtml) {
     result = await lookupAtPage(`${AT_ORIGIN}/view/n${nyaaId}`, includeHtml);
   }
   if (result.notFound && infoHash) {
-    result = await lookupHashInFeed(infoHash);
+    result = await lookupHashInFeed(infoHash, includeHtml);
     if (result.viewId && includeHtml) {
       const page = await lookupAtPage(`${AT_ORIGIN}/view/${result.viewId}`, true);
       if (page.html) result = { ...result, html: page.html };

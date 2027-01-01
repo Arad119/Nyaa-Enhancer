@@ -483,7 +483,9 @@ export async function fetchXemShowNames(origin, entityId) {
 
   const url = `https://thexem.info/map/names?origin=${encodeURIComponent(origin)}&id=${encodeURIComponent(entityId)}&defaultNames=1`;
   const result = await fetchJsonViaBackground(url);
-  if (!result.ok || result.data?.result !== "success") {
+  // Only an answer is remembered; a failed request is asked again next time.
+  if (!result.ok) return [];
+  if (result.data?.result !== "success") {
     quickSearchAnimeMemoryCache.xemShowNames.set(cacheKey, []);
     return [];
   }
@@ -528,12 +530,11 @@ export async function fetchTmdbJson(url) {
         const result = await fetchJsonViaBackground(url);
         tmdbSearchNextAllowedAt = Date.now() + TMDB_SEARCH_MIN_INTERVAL_MS;
 
-        if (result.ok && result.data?.status_code === 429) {
+        if (result.status === 429) {
           tmdbSearchNextAllowedAt = Date.now() + 2000;
           resolve({
             ok: false,
             error: "rate_limited",
-            data: result.data,
           });
           return;
         }
@@ -556,8 +557,7 @@ export async function searchTmdbAnime(query, apiKey) {
     if (result.error === "rate_limited") {
       throw new Error("rate_limited");
     }
-    quickSearchAnimeMemoryCache.tmdbSearch.set(cacheKey, []);
-    return [];
+    throw new Error("search_failed");
   }
 
   const shows = result.data.results
@@ -583,7 +583,8 @@ export async function getTmdbTvdbId(tmdbId, apiKey) {
 
   const url = `https://api.themoviedb.org/3/tv/${encodeURIComponent(tmdbId)}/external_ids?api_key=${encodeURIComponent(apiKey)}`;
   const result = await fetchTmdbJson(url);
-  const tvdbId = result.ok ? result.data?.tvdb_id || null : null;
+  if (!result.ok) return null;
+  const tvdbId = result.data?.tvdb_id || null;
   quickSearchAnimeMemoryCache.tmdbExternalIds.set(cacheKey, tvdbId);
   return tvdbId;
 }
@@ -596,11 +597,10 @@ export async function getTmdbAlternativeTitles(tmdbId, apiKey) {
 
   const url = `https://api.themoviedb.org/3/tv/${encodeURIComponent(tmdbId)}/alternative_titles?api_key=${encodeURIComponent(apiKey)}`;
   const result = await fetchTmdbJson(url);
-  const titles = result.ok
-    ? (result.data?.results || [])
-        .map((entry) => entry?.title)
-        .filter(Boolean)
-    : [];
+  if (!result.ok) return [];
+  const titles = (result.data?.results || [])
+    .map((entry) => entry?.title)
+    .filter(Boolean);
   quickSearchAnimeMemoryCache.tmdbAltTitles.set(cacheKey, titles);
   return titles;
 }

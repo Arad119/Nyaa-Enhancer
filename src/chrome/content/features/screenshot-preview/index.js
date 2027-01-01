@@ -1,4 +1,5 @@
 import { loadStoredPreferences } from "../../../shared/prefs.js";
+import { isFetchOk } from "../../core/fetch.js";
 
 // ── Screenshot Preview (hover thumbnail carousel) ───────────────────────────
 
@@ -84,7 +85,9 @@ export function prefetchScreenshotAnchor(viewUrl) {
 
   const promise = fetchScreenshotImages(viewUrl)
     .then((images) => {
-      const list = images || [];
+      // null = the page couldn't be loaded; the next hover tries again.
+      if (!images) return [];
+      const list = images;
       screenshotPreview.imageCache.set(viewUrl, list);
       if (list.length) preloadScreenshotImages(list);
       return list;
@@ -98,12 +101,20 @@ export function prefetchScreenshotAnchor(viewUrl) {
 
 // Eagerly create Image objects for each URL so browsers cache the pixel data
 // before we need to display them.
+// Full-size screenshots take a lot of memory; the browser's own cache still
+// has the older ones.
+const PRELOADED_IMAGES_MAX = 100;
+
 export function preloadScreenshotImages(urls) {
   urls.forEach((url) => {
     if (screenshotPreview.preloadedImages.has(url)) return;
     const img = new Image();
     img.src = url;
     screenshotPreview.preloadedImages.set(url, img);
+    if (screenshotPreview.preloadedImages.size > PRELOADED_IMAGES_MAX) {
+      const oldest = screenshotPreview.preloadedImages.keys().next().value;
+      screenshotPreview.preloadedImages.delete(oldest);
+    }
   });
 }
 
@@ -222,7 +233,7 @@ export async function fetchScreenshotImages(viewUrl) {
   const result = await new Promise((resolve) => {
     chrome.runtime.sendMessage({ type: "fetchUrl", url: viewUrl }, resolve);
   });
-  if (!result?.ok || !result.text) return [];
+  if (!isFetchOk(result) || !result.text) return null;
 
   let doc;
   try {

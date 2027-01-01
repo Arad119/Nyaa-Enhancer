@@ -2,6 +2,20 @@ import { extractSeasonNumber, normalizeTitleForMatch } from "./title.js";
 
 const SKIP_FORMATS = new Set(["MUSIC", "CM", "PV"]);
 
+// Romanizations differ between AniDB, MAL and AniList: "Nikkou", "Nikkō" and
+// "Nikko" are the same word.
+function foldRomaji(normalized) {
+  return normalized
+    .replace(/ō/g, "o")
+    .replace(/ū/g, "u")
+    .replace(/o[ou]/g, "o")
+    .replace(/uu/g, "u");
+}
+
+function normalizeForScore(value) {
+  return foldRomaji(normalizeTitleForMatch(value));
+}
+
 function significantTokens(value) {
   return String(value || "")
     .split(" ")
@@ -63,12 +77,36 @@ function extraQueryTokens(queryCore, titleCores) {
   );
 }
 
-function seasonDelta(query, titles, extra = {}) {
+// At least half of the query's words are in the titles. Without this, "2nd
+// Season" alone would be enough to match a popular but unrelated show.
+function sharesTitleWords(queryCore, titleCores) {
+  const significant = significantTokens(queryCore);
+  const tokens = significant.length ? significant : queryCore.split(" ").filter(Boolean);
+  if (!tokens.length) return false;
+  const found = tokens.filter((token) =>
+    titleCores.some((title) =>
+      significant.length ? title.includes(token) : title.split(" ").includes(token),
+    ),
+  );
+  return found.length / tokens.length >= 0.5;
+}
+
+function seasonDelta(query, titles, queryCore, extra = {}) {
   const querySeason =
     extra.seasonHint > 1 ? extra.seasonHint : extractSeasonNumber(query);
-  const titleSeason = titles.map(extractSeasonNumber).find((value) => value != null) || null;
+  const seasonTitle = titles.find((title) => extractSeasonNumber(title) != null);
+  const titleSeason = seasonTitle ? extractSeasonNumber(seasonTitle) : null;
   if (querySeason && querySeason > 1) {
-    if (titleSeason === querySeason) return 24;
+    if (titleSeason === querySeason) {
+      // The season has to belong to a title that matches the query, not to
+      // another name of the same entry.
+      const matching = titles.some(
+        (title) =>
+          extractSeasonNumber(title) === querySeason &&
+          sharesTitleWords(queryCore, [coreTitle(title)]),
+      );
+      return matching ? 24 : 0;
+    }
     if (titleSeason == null || titleSeason === 1) return -14;
     return -22;
   }
@@ -76,10 +114,19 @@ function seasonDelta(query, titles, extra = {}) {
   return 0;
 }
 
+// AniDB tells shows with the same name apart by year: "Hunter x Hunter (1999)".
+// One year off is neutral, since premieres can fall around New Year.
+function yearDelta(yearHint, year) {
+  if (!yearHint || !year) return 0;
+  const difference = Math.abs(yearHint - year);
+  if (difference === 0) return 24;
+  return difference === 1 ? 0 : -24;
+}
+
 export function scoreCandidate(entryTitles, query, extra = {}) {
-  const normalizedQuery = normalizeTitleForMatch(query);
+  const normalizedQuery = normalizeForScore(query);
   if (!normalizedQuery) return 0;
-  const normalizedTitles = entryTitles.map(normalizeTitleForMatch).filter(Boolean);
+  const normalizedTitles = entryTitles.map(normalizeForScore).filter(Boolean);
   if (!normalizedTitles.length) return 0;
 
   const queryCore = coreTitle(normalizedQuery);
@@ -117,7 +164,11 @@ export function scoreCandidate(entryTitles, query, extra = {}) {
     }
   }
 
-  score += seasonDelta(query, normalizedTitles, extra);
+  // Season, format and popularity only rank shows whose title fits.
+  if (score < 100 && !sharesTitleWords(queryCore, titleCores)) return score;
+
+  score += seasonDelta(query, normalizedTitles, queryCore, extra);
+  score += yearDelta(extra.yearHint, extra.year);
 
   const format = String(extra.format || extra.type || "").toUpperCase();
   if (format === "TV") score += 10;

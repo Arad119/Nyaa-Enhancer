@@ -1,5 +1,5 @@
 import { loadStoredPreferences } from "../../../shared/prefs.js";
-import { buildExternalServiceLinkHtml, fetchUrlViaBackground, isSupportedAnimeViewPageCategory, repositionTsukihimeRowAfterNekoBT, setAnimetoshoTabStatus, switchDescriptionPanelTab } from "../../internal.js";
+import { buildExternalServiceLinkHtml, fetchUrlViaBackground, isFetchOk, isSupportedAnimeViewPageCategory, repositionTsukihimeRowAfterNekoBT, setAnimetoshoTabStatus, switchDescriptionPanelTab } from "../../internal.js";
 
 // Lock to prevent concurrent nekoBT fetch calls
 export let nekoBTFetchInProgress = false;
@@ -11,16 +11,17 @@ export function isNekoBTSupportedViewPage() {
   return isSupportedAnimeViewPageCategory();
 }
 
+// null = not on nekoBT, undefined = nekoBT couldn't be asked.
 export async function resolveNekoBTTorrentIdFromInfoHash(infoHash) {
   const apiUrl = `https://nekobt.to/api/v1/torrents/search?query=${encodeURIComponent(infoHash)}`;
   const result = await fetchUrlViaBackground(apiUrl);
-  if (!result?.ok) return null;
+  if (!isFetchOk(result)) return undefined;
   try {
     const json = JSON.parse(result.text);
-    if (json.error || !json.data?.infohash_match) return null;
-    return String(json.data.infohash_match);
+    if (json.error) return undefined;
+    return json.data?.infohash_match ? String(json.data.infohash_match) : null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
@@ -324,7 +325,12 @@ export async function updateNekoBTDescriptionSection() {
   if (fetchId !== nekobtSectionFetchId) return;
 
   if (!torrentId) {
-    setAnimetoshoTabStatus(nekobtBody, "Not found on nekoBT.");
+    setAnimetoshoTabStatus(
+      nekobtBody,
+      torrentId === undefined
+        ? "Couldn't reach nekoBT. Reload the page to try again."
+        : "Not found on nekoBT.",
+    );
     return;
   }
 
@@ -394,7 +400,7 @@ export async function addNekoBTToViewPage() {
       : null;
     const nekoBTContent = buildExternalServiceLinkHtml(
       nekoBTLink,
-      "Not found on nekoBT",
+      torrentId === undefined ? "Couldn't reach nekoBT" : "Not found on nekoBT",
     );
 
     // If another row already claimed the info hash slot, append after the last of them.

@@ -8,6 +8,7 @@ import {
   probeAlternateClients,
   rememberSession,
   sessionKey,
+  shareSessionCheck,
   wrongClientResult,
 } from "./detect.js";
 
@@ -83,10 +84,12 @@ export async function testQbt(baseUrl, username, password) {
 async function ensureQbtSession(baseUrl, username, password) {
   const key = sessionKey("qbittorrent", baseUrl, username);
   if (getSession(key)) return { ok: true, key, cached: true };
-  const check = await testQbt(baseUrl, username, password);
-  if (!check.ok) return check;
-  rememberSession(key);
-  return { ok: true, key, cached: false };
+  return shareSessionCheck(key, password, async () => {
+    const check = await testQbt(baseUrl, username, password);
+    if (!check.ok) return check;
+    rememberSession(key);
+    return { ok: true, key, cached: false };
+  });
 }
 
 // options: { magnetUrl, torrentFile: { data, name }, category, tags, savePath,

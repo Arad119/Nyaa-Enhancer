@@ -1,4 +1,5 @@
 import { loadStoredPreferences } from "../../../shared/prefs.js";
+import { withStorageLock } from "../../../shared/storage-lock.js";
 
 export const HISTORY_STORAGE_KEY = "neHistory";
 export const HISTORY_SCHEMA_VERSION = 2;
@@ -215,6 +216,8 @@ function trimEvents(state, cap) {
   pruneHistoryMaps(state);
 }
 
+const withHistoryLock = (task) => withStorageLock("history", task);
+
 let writeChain = Promise.resolve();
 let hashIndexCache = null;
 
@@ -272,7 +275,7 @@ export function recordHistory(action, items) {
   if (!list.length) return writeChain;
 
   writeChain = writeChain
-    .then(async () => {
+    .then(() => withHistoryLock(async () => {
       const prefs = await loadStoredPreferences();
       if (!prefs.historyEnabled) return;
       const cap = neNormalizeHistoryMaxEvents(prefs.historyMaxEvents);
@@ -288,7 +291,7 @@ export function recordHistory(action, items) {
       trimEvents(state, cap);
       invalidateHistoryHashIndex();
       await storageSet(state);
-    })
+    }))
     .catch((err) => {
       console.error("Nyaa Enhancer: failed to record history", err);
     });
@@ -316,7 +319,11 @@ export async function loadHistoryEvents() {
   return expandHistoryEvents(await storageGet());
 }
 
-export async function removeHistoryEvent(id, actionCode, ts) {
+export function removeHistoryEvent(id, actionCode, ts) {
+  return withHistoryLock(() => removeStoredEvent(id, actionCode, ts));
+}
+
+async function removeStoredEvent(id, actionCode, ts) {
   const state = await storageGet();
   const idx = state.e.findIndex(
     (event) => event[0] === id && event[1] === actionCode && event[2] === ts,
@@ -331,7 +338,9 @@ export async function removeHistoryEvent(id, actionCode, ts) {
 
 export async function clearHistory() {
   invalidateHistoryHashIndex();
-  await storageSet({ ...emptyState(), c: Math.floor(Date.now() / 1000) });
+  await withHistoryLock(() =>
+    storageSet({ ...emptyState(), c: Math.floor(Date.now() / 1000) }),
+  );
 }
 
 // Replaces the stored log with an exported one. Returns the kept event count.
@@ -339,7 +348,7 @@ export async function importHistoryState(raw, cap) {
   const state = normalizeState(raw);
   trimEvents(state, cap);
   invalidateHistoryHashIndex();
-  await storageSet(state);
+  await withHistoryLock(() => storageSet(state));
   return state.e.length;
 }
 
@@ -347,7 +356,11 @@ export async function importHistoryState(raw, cap) {
 // both are kept, except those older than the latest clear on either side and
 // those removed by hand on either side.
 // beforeWrite sees the exact state about to be stored.
-export async function mergeHistoryState(raw, cap, { beforeWrite = null } = {}) {
+export function mergeHistoryState(raw, cap, options = {}) {
+  return withHistoryLock(() => mergeStoredHistory(raw, cap, options));
+}
+
+async function mergeStoredHistory(raw, cap, { beforeWrite = null }) {
   const incoming = normalizeState(raw);
   const state = await storageGet();
   const incomingKeys = new Set(incoming.e.map(historyEventKey));
@@ -381,7 +394,11 @@ export async function mergeHistoryState(raw, cap, { beforeWrite = null } = {}) {
   return { count: state.e.length, localOnly };
 }
 
-export async function trimHistoryToCap(cap) {
+export function trimHistoryToCap(cap) {
+  return withHistoryLock(() => trimStoredHistory(cap));
+}
+
+async function trimStoredHistory(cap) {
   const limit = neNormalizeHistoryMaxEvents(cap);
   const state = await storageGet();
   trimEvents(state, limit);

@@ -34,6 +34,12 @@ export function normalizeTitleForMatch(value) {
     .trim();
 }
 
+// The year AniDB adds to a title, e.g. "(1999)" or "(2026 2 Cour)".
+export function yearFromSeriesTitle(title) {
+  const match = String(title || "").match(/\((\d{4})\b[^()]*\)\s*$/);
+  return match ? Number(match[1]) : null;
+}
+
 export function searchQueriesFromAnimetoshoSeries(series) {
   if (!series) return [];
   const queries = [];

@@ -1,5 +1,5 @@
 import { loadStoredPreferences } from "../../../shared/prefs.js";
-import { buildExternalServiceLinkHtml, buildNekoBTMetaRow, escapeNekoBTHtml, fetchUrlViaBackground, formatNekoBTBytes, isNekoBTSupportedViewPage, setAnimetoshoTabStatus, switchDescriptionPanelTab } from "../../internal.js";
+import { buildExternalServiceLinkHtml, buildNekoBTMetaRow, escapeNekoBTHtml, fetchUrlViaBackground, formatNekoBTBytes, isFetchOk, isNekoBTSupportedViewPage, setAnimetoshoTabStatus, switchDescriptionPanelTab } from "../../internal.js";
 
 // ── Tsukihime (view page links + description section) ───────────────────────
 
@@ -141,10 +141,8 @@ export async function fetchTsukihimeFileMediainfo(torrentId, fileId) {
 
   const apiUrl = `https://api.tsukihime.org/v1/torrents/${encodeURIComponent(torrentId)}/file/${encodeURIComponent(fileId)}`;
   const result = await fetchUrlViaBackground(apiUrl);
-  if (!result?.ok) {
-    tsukihimeFileMediainfoCache.set(key, null);
-    return null;
-  }
+  // undefined = couldn't be loaded; not remembered, so the button tries again.
+  if (!isFetchOk(result)) return undefined;
 
   try {
     const json = JSON.parse(result.text);
@@ -152,8 +150,7 @@ export async function fetchTsukihimeFileMediainfo(torrentId, fileId) {
     tsukihimeFileMediainfoCache.set(key, mediainfo);
     return mediainfo;
   } catch {
-    tsukihimeFileMediainfoCache.set(key, null);
-    return null;
+    return undefined;
   }
 }
 
@@ -197,6 +194,13 @@ export async function toggleTsukihimeFileMediainfo(btn) {
 
   const mediainfo = await fetchTsukihimeFileMediainfo(torrentId, fileId);
   btn.disabled = false;
+
+  if (mediainfo === undefined) {
+    panel.innerHTML =
+      '<p class="nyaa-enhancer-nekobt-status">Couldn\'t load MediaInfo. Click again to retry.</p>';
+    btn.textContent = "Show MediaInfo";
+    return;
+  }
 
   if (!mediainfo) {
     panel.innerHTML =
@@ -477,17 +481,21 @@ export async function fetchTsukihimeTorrent(infoHash) {
     try {
       const apiUrl = `https://api.tsukihime.org/v1/torrents/btih/${encodeURIComponent(infoHash)}`;
       const result = await fetchUrlViaBackground(apiUrl);
-      if (result?.ok) {
+      // 404 = not on Tsukihime. Anything else that isn't the torrent is a
+      // failed lookup and isn't remembered.
+      if (result?.status === 404) {
+        tsukihimeSearchCache.fetched = true;
+      } else if (isFetchOk(result)) {
         try {
           const json = JSON.parse(result.text);
           if (json.id != null) {
             tsukihimeSearchCache.data = json;
           }
+          tsukihimeSearchCache.fetched = true;
         } catch {
-          /* ignore parse errors */
+          /* not JSON: counts as failed */
         }
       }
-      tsukihimeSearchCache.fetched = true;
     } finally {
       tsukihimeSearchCache.promise = null;
     }
@@ -534,7 +542,12 @@ export async function updateTsukihimeDescriptionSection() {
   if (fetchId !== tsukihimeSectionFetchId) return;
 
   if (!data) {
-    setAnimetoshoTabStatus(body, "Not found on Tsukihime.");
+    setAnimetoshoTabStatus(
+      body,
+      tsukihimeSearchCache.fetched
+        ? "Not found on Tsukihime."
+        : "Couldn't reach Tsukihime. Reload the page to try again.",
+    );
     return;
   }
 
@@ -563,7 +576,9 @@ export async function addTsukihimeToViewPage() {
     const { link: tsukihimeLink } = await fetchTsukihimeTorrent(infoHash);
     const tsukihimeContent = buildExternalServiceLinkHtml(
       tsukihimeLink,
-      "Not found on Tsukihime",
+      tsukihimeSearchCache.fetched
+        ? "Not found on Tsukihime"
+        : "Couldn't reach Tsukihime",
     );
 
     const anchor = getTsukihimeRowAnchor();

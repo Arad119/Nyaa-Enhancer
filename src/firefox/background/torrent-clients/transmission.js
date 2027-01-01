@@ -9,6 +9,7 @@ import {
   probeAlternateClients,
   rememberSession,
   sessionKey,
+  shareSessionCheck,
   wrongClientResult,
 } from "./detect.js";
 
@@ -174,7 +175,9 @@ async function transmissionRpc(baseUrl, username, password, body) {
   const key = sessionKey("transmission", baseUrl, username);
   let session = getSession(key);
   if (!session) {
-    const check = await connectTransmission(baseUrl, username, password);
+    const check = await shareSessionCheck(key, password, () =>
+      connectTransmission(baseUrl, username, password),
+    );
     if (!check.ok) return { error: check };
     rememberSession(key, { sessionId: check.sessionId || null });
     session = getSession(key);

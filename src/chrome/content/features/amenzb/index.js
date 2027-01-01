@@ -1,5 +1,5 @@
 import { getPreferences, loadStoredPreferences, savePreferences } from "../../../shared/prefs.js";
-import { buildNekoBTMetaRow, escapeNekoBTHtml, fetchUrlViaBackground, formatNekoBTBytes, isSupportedAnimeViewPageCategory, repositionTsukihimeRowAfterNekoBT, setAnimetoshoTabStatus, switchDescriptionPanelTab } from "../../internal.js";
+import { buildNekoBTMetaRow, escapeNekoBTHtml, fetchUrlViaBackground, isFetchOk, formatNekoBTBytes, isSupportedAnimeViewPageCategory, repositionTsukihimeRowAfterNekoBT, setAnimetoshoTabStatus, switchDescriptionPanelTab } from "../../internal.js";
 
 // Remove the ameNZB row, restoring the original info hash row if it was integrated
 export function removeAmeNZBRow() {
@@ -123,6 +123,20 @@ export function parseAmeNZBSearchXml(xmlText) {
   };
 }
 
+// ameNZB answers a wrong key or a used-up limit with 200 and
+// <error code="100" description="Incorrect user credentials"/>.
+function ameNZBErrorFromXml(xmlText) {
+  const doc = new DOMParser().parseFromString(xmlText, "text/xml");
+  if (doc.documentElement?.nodeName !== "error") return "";
+  return doc.documentElement.getAttribute("description") || "Request refused";
+}
+
+// What to show when there's no result: not listed, refused, or unreachable.
+function ameNZBMissingText() {
+  if (ameNZBSearchCache.fetched) return "Not found on ameNZB";
+  return ameNZBSearchCache.error || "Couldn't reach ameNZB";
+}
+
 export async function fetchAmeNZBSearch(infoHash, apiKey) {
   if (!apiKey || !infoHash) {
     return { item: null, link: null };
@@ -150,16 +164,21 @@ export async function fetchAmeNZBSearch(infoHash, apiKey) {
   ameNZBSearchCache.infoHash = infoHash;
   ameNZBSearchCache.item = null;
   ameNZBSearchCache.fetched = false;
+  ameNZBSearchCache.error = "";
 
   ameNZBSearchCache.promise = (async () => {
     try {
       const apiUrl = `https://amenzb.moe/api?t=search&apikey=${encodeURIComponent(apiKey)}&info_hash=${encodeURIComponent(infoHash)}`;
       const result = await fetchUrlViaBackground(apiUrl);
       if (result) await incrementAmeNZBRequestCount();
-      if (result?.ok) {
-        ameNZBSearchCache.item = parseAmeNZBSearchXml(result.text);
+      // Failed lookups aren't remembered as "not found".
+      if (isFetchOk(result)) {
+        ameNZBSearchCache.error = ameNZBErrorFromXml(result.text);
+        if (!ameNZBSearchCache.error) {
+          ameNZBSearchCache.item = parseAmeNZBSearchXml(result.text);
+          ameNZBSearchCache.fetched = true;
+        }
       }
-      ameNZBSearchCache.fetched = true;
     } finally {
       ameNZBSearchCache.promise = null;
     }
@@ -255,7 +274,7 @@ export async function addAmeNZBToViewPage() {
     );
     const ameNZBContent = buildExternalServiceLinkHtml(
       ameNZBLink,
-      "Not found on ameNZB",
+      escapeNekoBTHtml(ameNZBMissingText()),
     );
 
     // If AnimeTosho already claimed the info hash row, append after it.
@@ -428,7 +447,7 @@ export async function updateAmeNZBDescriptionSection() {
   if (fetchId !== amenzbSectionFetchId) return;
 
   if (!item) {
-    setAnimetoshoTabStatus(amenzbBody, "Not found on ameNZB.");
+    setAnimetoshoTabStatus(amenzbBody, `${ameNZBMissingText()}.`);
     return;
   }
 

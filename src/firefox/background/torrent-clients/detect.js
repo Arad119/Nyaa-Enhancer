@@ -134,6 +134,20 @@ export function rememberSession(key, data = {}) {
   sessions.set(key, { ...data, until: Date.now() + SESSION_TTL_MS });
 }
 
+const pendingChecks = new Map();
+
+// Requests that start together share one login, so a wrong password counts
+// once (qBittorrent bans an address after a few failed logins).
+export function shareSessionCheck(key, password, check) {
+  const id = `${key}|${password || ""}`;
+  let pending = pendingChecks.get(id);
+  if (!pending) {
+    pending = check().finally(() => pendingChecks.delete(id));
+    pendingChecks.set(id, pending);
+  }
+  return pending;
+}
+
 export function forgetSession(key) {
   sessions.delete(key);
 }

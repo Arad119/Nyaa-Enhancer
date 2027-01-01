@@ -34,9 +34,9 @@ export async function showChangelog() {
         <span class="changelog-version">v${currentVersion}</span>
       </div>
       <div class="changelog-content">
-        • Fixed issue where monitors for an uploader without a keyword were lost when importing a backup or syncing<br>
-        • Fixed issue where a new keyword monitor could disappear if another monitor had been edited from that same search<br>
-        • Fixed issue where synced browsers with a monitored user kept uploading settings to each other over and over (update all your synced browsers)
+        • Auto-load now pauses between retries when Nyaa has problems, instead of requesting the same page over and over<br>
+        • Client status badges no longer disappear when your torrent client briefly stops responding<br>
+        • Screenshot previews, Tsukihime MediaInfo and Quick Search anime lookups now try again after a failed request
         <div class="changelog-more">Plus more. <a href="/changelog">See the full changelog</a> for everything that's new.</div>
       </div>
       <div class="changelog-actions">
@@ -101,6 +101,28 @@ export async function handleChangelogPage() {
         </a>.
       </p>
     </header>
+    <div class="version-entry">
+      <h2>
+        Version 1.18.2
+        <a href="https://github.com/Arad119/Nyaa-Enhancer/releases/tag/v1.18.2" target="_blank" class="version-link">
+          <i class="fa fa-github"></i> View Release
+        </a>
+      </h2>
+      <ul>
+        <li>Auto-load now pauses between retries when Nyaa has problems, instead of requesting the same page over and over</li>
+        <li>Client status badges no longer disappear when your torrent client briefly stops responding</li>
+        <li>Screenshot previews, Tsukihime MediaInfo and Quick Search anime lookups now try again after a failed request</li>
+        <li>Fixed SeaDex highlights not showing on full list pages, and switched to SeaDex's new address (seadex.moe)</li>
+        <li>Fixed AnimeTosho links going missing on long lists. They now load at a pace AnimeTosho allows, so very long lists take a little longer to fill in</li>
+        <li>Fixed ZIP downloads losing a torrent when two had the same name</li>
+        <li>Batch downloads now wait and retry when Nyaa is rate limiting, instead of failing the remaining files</li>
+        <li>Fixed History losing visits when several torrents are opened at once</li>
+        <li>nekoBT, Tsukihime and ameNZB now show "Couldn't reach..." when they can't be reached, instead of "Not found". ameNZB also shows its own errors, such as a wrong API key</li>
+        <li>A wrong torrent client password is no longer retried over and over, which could get you temporarily banned by qBittorrent</li>
+        <li>Requests to other sites now time out after 25 seconds instead of loading forever</li>
+        <li>AnimeTosho comments are now cleaned of scripts and other unsafe code before they're shown</li>
+      </ul>
+    </div>
     <div class="version-entry">
       <h2>
         Version 1.18.1

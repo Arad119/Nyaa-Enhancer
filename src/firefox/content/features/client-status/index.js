@@ -37,6 +37,13 @@ export function normalizeClientStatusRefresh(value) {
 }
 const AFTER_SEND_DELAY_MS = 1500;
 const NEW_ROWS_DELAY_MS = 1500;
+// A client that doesn't answer keeps its badges for a few refreshes and is
+// asked again at most once a minute.
+const FAILED_REFRESH_MIN_MS = 60 * 1000;
+const FAILED_KEEP_BADGES = 3;
+// Asking again can't fix these, and repeated wrong logins make qBittorrent
+// ban the browser's address. Refresh, a send or a changed login asks again.
+const LOGIN_ERRORS = new Set(["auth_failed", "auth_required"]);
 
 const STATUS_LABELS = {
   downloading: "Downloading",
@@ -60,6 +67,10 @@ let queriedHashes = new Set();
 let showProfileNames = false;
 let refreshTimer = 0;
 let refreshing = null;
+// profileId -> failed refreshes in a row
+const failedRefreshes = new Map();
+// profileId -> the login that was refused
+const refusedLogins = new Map();
 let listenersBound = false;
 
 function pageInfoHashes() {
@@ -185,7 +196,11 @@ function profileMessage(profile, prefs) {
   };
 }
 
+// Returns { torrents } or { retry }: retry is false when only a change by the
+// user can help.
 async function fetchProfileStatus(profile, prefs, hashes, fresh) {
+  const login = JSON.stringify(profileMessage(profile, prefs));
+  if (!fresh && refusedLogins.get(profile.id) === login) return { retry: false };
   try {
     const result = await browser.runtime.sendMessage({
       type: "clientTorrentList",
@@ -193,9 +208,17 @@ async function fetchProfileStatus(profile, prefs, hashes, fresh) {
       hashes,
       fresh,
     });
-    return result?.ok ? result.torrents || {} : null;
+    if (result?.ok) {
+      refusedLogins.delete(profile.id);
+      return { torrents: result.torrents || {} };
+    }
+    if (LOGIN_ERRORS.has(result?.error)) {
+      refusedLogins.set(profile.id, login);
+      return { retry: false };
+    }
+    return { retry: result?.error !== "permission_denied" && result?.error !== "wrong_client" };
   } catch {
-    return null;
+    return { retry: true };
   }
 }
 
@@ -222,8 +245,21 @@ export async function refreshClientStatus({ fresh = false } = {}) {
       profiles.map((profile) => fetchProfileStatus(profile, prefs, hashes, fresh)),
     );
     const next = new Map();
-    results.forEach((torrents, i) => {
-      if (!torrents) return;
+    let retryFailed = false;
+    results.forEach(({ torrents, retry }, i) => {
+      if (!torrents) {
+        if (!retry) return;
+        retryFailed = true;
+        const failures = (failedRefreshes.get(profiles[i].id) || 0) + 1;
+        failedRefreshes.set(profiles[i].id, failures);
+        if (failures > FAILED_KEEP_BADGES) return;
+        for (const [hash, entries] of statusByHash) {
+          const kept = entries.filter((entry) => entry.profileId === profiles[i].id);
+          if (kept.length) next.set(hash, [...(next.get(hash) || []), ...kept]);
+        }
+        return;
+      }
+      failedRefreshes.delete(profiles[i].id);
       for (const [hash, info] of Object.entries(torrents)) {
         const entry = {
           profileId: profiles[i].id,
@@ -243,7 +279,11 @@ export async function refreshClientStatus({ fresh = false } = {}) {
     // Nothing on this page is in a client: stop polling until rows are
     // added, a torrent is sent or the tab is shown again.
     const seconds = normalizeClientStatusRefresh(prefs.clientStatusRefreshSeconds);
-    if (next.size && seconds > 0) scheduleRefresh(seconds * 1000);
+    if ((next.size || retryFailed) && seconds > 0) {
+      scheduleRefresh(
+        retryFailed ? Math.max(seconds * 1000, FAILED_REFRESH_MIN_MS) : seconds * 1000,
+      );
+    }
   })().finally(() => {
     refreshing = null;
   });

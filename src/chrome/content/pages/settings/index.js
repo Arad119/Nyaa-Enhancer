@@ -4235,7 +4235,7 @@ ${NE_LABEL_CLIENTS.map(neSettingsLabelSectionHtml).join("")}
             <div class="ne-settings-row">
               <div class="ne-settings-row__info">
                 <span class="ne-settings-row__label">Sites it talks to</span>
-                <span class="ne-settings-row__hint">The Nyaa site you're on and, only for the features you use, AnimeTosho, ameNZB, nekoBT, Tsukihime, releases.moe (SeaDex), TMDB, Tenrai, AniList, TheXEM and animeapi.my.id. They get only what a lookup needs, such as a title or ID.</span>
+                <span class="ne-settings-row__hint">The Nyaa site you're on and, only for the features you use, AnimeTosho, ameNZB, nekoBT, Tsukihime, seadex.moe (SeaDex), TMDB, Tenrai, AniList, TheXEM and animeapi.my.id. They get only what a lookup needs, such as a title or ID.</span>
               </div>
             </div>
             <div class="ne-settings-row">

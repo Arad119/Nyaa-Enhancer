@@ -14,7 +14,7 @@ import {
   uniqueCards,
 } from "./recs.js";
 import { scoreCandidate } from "./score.js";
-import { searchQueriesFromAnimetoshoSeries } from "./title.js";
+import { searchQueriesFromAnimetoshoSeries, yearFromSeriesTitle } from "./title.js";
 import {
   ANIMEAPI_CACHE_KEY,
   IDENTIFY_CACHE_KEY,
@@ -47,6 +47,8 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const ANIMEAPI_HIT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ANIMEAPI_MISS_TTL_MS = CACHE_TTL_MS;
 
+// Raise when matching changes, so matches cached by the old rules are redone.
+const IDENTIFY_CACHE_VERSION = 2;
 const IDENTIFY_CACHE_MAX = 80;
 const RECS_CACHE_MAX = 40;
 const ANIMEAPI_CACHE_MAX = 200;
@@ -135,6 +137,7 @@ query ($search: String) {
       format
       popularity
       status
+      startDate { year }
       coverImage { large medium }
     }
   }
@@ -404,7 +407,7 @@ async function lookupSeaDexAlId(infoHash) {
   const hash = infoHash?.trim().toLowerCase();
   if (!hash) return null;
   const apiUrl =
-    `https://releases.moe/api/collections/entries/records` +
+    `https://seadex.moe/api/collections/entries/records` +
     `?filter=${encodeURIComponent(`trs.infoHash?="${hash}"`)}&expand=trs&skipTotal=true`;
   const result = await seaDexFetch(apiUrl);
   if (!result?.ok) return null;
@@ -565,6 +568,10 @@ function animeApiCacheKey(match) {
   if (alId) return { key: `al:${alId}`, malId: null, alId, tmdbId: null };
   const tmdbId = positiveTmdbId(match?.tmdbId);
   if (tmdbId) return { key: `tmdb:${tmdbId}`, malId: null, alId: null, tmdbId };
+  const anidbId = positiveTmdbId(match?.anidbId);
+  if (anidbId) {
+    return { key: `anidb:${anidbId}`, malId: null, alId: null, tmdbId: null, anidbId };
+  }
   return { key: "", malId: null, alId: null, tmdbId: null };
 }
 
@@ -574,6 +581,7 @@ function animeApiPath(match, ids) {
   if (ids.tmdbId) {
     return `/themoviedb/${tmdbTypeFromMapping(match?.tmdbType)}/${ids.tmdbId}`;
   }
+  if (ids.anidbId) return `/anidb/${ids.anidbId}`;
   return "";
 }
 
@@ -597,13 +605,17 @@ async function resolveAnimeApiIds(match) {
   }
 
   const mapping = result?.ok ? mappingFromAnimeApi(result.data) : null;
+  // An outage must not be remembered as "AniDB ID not known".
+  if (!mapping && ids.anidbId && result?.status !== 404) {
+    return { mapping: null, error: "request_failed" };
+  }
   const stored = mapping || {
     fetchedAt: Date.now(),
     tmdbId: ids.tmdbId,
     tmdbType: tmdbTypeFromMapping(match?.tmdbType),
     malId: ids.malId,
     alId: ids.alId,
-    anidbId: null,
+    anidbId: ids.anidbId || null,
     imdbId: null,
     tvdbId: null,
     traktId: null,
@@ -611,6 +623,8 @@ async function resolveAnimeApiIds(match) {
     traktType: "shows",
   };
   storeAnimeApiMapping(cache, stored);
+  // Only for lookups by AniDB ID: one AniDB entry can cover several MAL entries.
+  if (ids.anidbId) cache[ids.key] = stored;
   await browser.storage.local.set({
     [ANIMEAPI_CACHE_KEY]: pruneAnimeApiCache(cache),
   });
@@ -756,6 +770,7 @@ function pickBestTenrai(results, query, extra = {}) {
   for (const entry of results) {
     const score = scoreCandidate(tenraiEntryTitles(entry), query, {
       ...entry,
+      year: entry.year || entry.aired?.prop?.from?.year,
       ...extra,
     });
     if (score > bestScore) {
@@ -772,6 +787,7 @@ function pickBestAnilist(results, query, extra = {}) {
   for (const media of results) {
     const score = scoreCandidate(anilistMediaTitles(media), query, {
       ...media,
+      year: media.startDate?.year,
       ...extra,
     });
     if (score > bestScore) {
@@ -782,16 +798,49 @@ function pickBestAnilist(results, query, extra = {}) {
   return { media: best, score: bestScore };
 }
 
-async function identifyFromAnimetoshoSeries(infoHash) {
+// AnimeTosho's AniDB ID names the exact season, so no title search is needed.
+// `error` is set when a service failed, not when the ID just isn't mapped.
+async function identifyFromAnidbId(anidbId, parsedTitle) {
+  if (!anidbId) return { match: null };
+  const { mapping, error } = await resolveAnimeApiIds({ anidbId });
+  if (error) return { match: null, error };
+  const { alId, malId } = mapping || {};
+  if (!alId && !malId) return { match: null };
+
+  const anilist = await anilistMediaByMatch({ alId, malId }, ANILIST_BY_ID, ANILIST_BY_MAL);
+  const media = anilist.ok ? anilist.data?.Media : null;
+  const anilistMatch = matchFromAnilist(media, "animetosho", parsedTitle);
+  if (anilistMatch) {
+    anilistMatch.malId ??= malId;
+    return { match: anilistMatch, parsedTitle, anilistMedia: media };
+  }
+
+  const full = malId ? await fetchTenraiFull(malId) : null;
+  const match = matchFromTenrai(full, "animetosho", parsedTitle);
+  if (!match) return { match: null, error: "request_failed" };
+  match.alId = alId;
+  return { match, parsedTitle, tenraiFull: full };
+}
+
+async function identifyFromAnimetosho(infoHash) {
   const series = await getAnimetoshoSeriesForHash(infoHash);
   const parsedTitle =
     series?.displayTitle || series?.fullTitle || series?.title || "";
+  const byId = await identifyFromAnidbId(series?.anidbAid, parsedTitle);
+  if (byId.match) return byId;
+  const byTitle = await identifyFromSeriesTitle(series, parsedTitle);
+  // Use the title match for now, but try the ID again next time.
+  return { ...byTitle, skipCache: !!byId.error };
+}
+
+async function identifyFromSeriesTitle(series, parsedTitle) {
   const queries = searchQueriesFromAnimetoshoSeries(series);
   if (!queries.length) {
     return { match: null, parsedTitle, error: series ? "no_title" : "no_series" };
   }
 
   const seasonHint = series.season > 1 ? series.season : null;
+  const yearHint = yearFromSeriesTitle(series.displayTitle);
   let tenraiBest = { entry: null, score: -Infinity, query: queries[0] };
   let rateLimited = false;
   for (const query of queries) {
@@ -800,7 +849,7 @@ async function identifyFromAnimetoshoSeries(infoHash) {
       rateLimited = true;
       break;
     }
-    const ranked = pickBestTenrai(searched.results, query, { seasonHint });
+    const ranked = pickBestTenrai(searched.results, query, { seasonHint, yearHint });
     if (ranked.score > tenraiBest.score) {
       tenraiBest = { ...ranked, query };
     }
@@ -828,6 +877,7 @@ async function identifyFromAnimetoshoSeries(infoHash) {
     }
     const ranked = pickBestAnilist(searched.data?.Page?.media || [], query, {
       seasonHint,
+      yearHint,
     });
     if (ranked.media && ranked.score >= 30) {
       const detailed = await anilistQuery(ANILIST_BY_ID, { id: ranked.media.id });
@@ -851,7 +901,7 @@ async function identifyAnime(infoHash, prefs = {}) {
   const hash = infoHash.trim().toLowerCase();
   const identifyCache = await readCache(IDENTIFY_CACHE_KEY);
   const cached = identifyCache[hash];
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+  if (cached?.v === IDENTIFY_CACHE_VERSION && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
     return { match: cached.match, parsedTitle: cached.parsedTitle, fromCache: true };
   }
 
@@ -861,6 +911,7 @@ async function identifyAnime(infoHash, prefs = {}) {
     if (anilist.ok && anilist.data?.Media) {
       const match = matchFromAnilist(anilist.data.Media, "seadex", "");
       identifyCache[hash] = {
+        v: IDENTIFY_CACHE_VERSION,
         fetchedAt: Date.now(),
         match,
         parsedTitle: match.title,
@@ -877,6 +928,7 @@ async function identifyAnime(infoHash, prefs = {}) {
         const match = matchFromTenrai(full, "seadex", "");
         match.alId = alId;
         identifyCache[hash] = {
+          v: IDENTIFY_CACHE_VERSION,
           fetchedAt: Date.now(),
           match,
           parsedTitle: match.title,
@@ -887,9 +939,10 @@ async function identifyAnime(infoHash, prefs = {}) {
     }
   }
 
-  const identified = await identifyFromAnimetoshoSeries(hash);
-  if (identified.error !== "rate_limited") {
+  const identified = await identifyFromAnimetosho(hash);
+  if (identified.error !== "rate_limited" && !identified.skipCache) {
     identifyCache[hash] = {
+      v: IDENTIFY_CACHE_VERSION,
       fetchedAt: Date.now(),
       match: identified.match,
       parsedTitle: identified.parsedTitle,

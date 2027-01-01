@@ -51,10 +51,21 @@ function isAllowedJsonFetchUrl(url) {
   }
 }
 
+// A server that never answers would leave a tab on "Loading…" for good. Kept
+// under the 30 s after which Chrome stops a background waiting on a fetch.
+const FETCH_TIMEOUT_MS = 25 * 1000;
+
+function fetchErrorMessage(err) {
+  return err?.name === "TimeoutError" ? "Timed out" : err?.message || "Request failed";
+}
+
 export function handleFetchUrl(message) {
-  return fetch(message.url, message.noCache ? { cache: "no-store" } : undefined)
+  return fetch(message.url, {
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    ...(message.noCache ? { cache: "no-store" } : {}),
+  })
     .then(async (response) => ({ ok: true, text: await response.text(), status: response.status }))
-    .catch((err) => ({ ok: false, error: err.message }));
+    .catch((err) => ({ ok: false, error: fetchErrorMessage(err) }));
 }
 
 export function handleFetchJson(message) {
@@ -107,7 +118,7 @@ async function fetchTenraiJson(message, init) {
 }
 
 function fetchJsonResponse(url, init) {
-  return fetch(url, init)
+  return fetch(url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
     .then(async (response) => {
       const text = await response.text();
       let data = null;
@@ -125,7 +136,7 @@ function fetchJsonResponse(url, init) {
         error: response.ok ? undefined : `HTTP ${response.status}`,
       };
     })
-    .catch((err) => ({ ok: false, error: err.message }));
+    .catch((err) => ({ ok: false, error: fetchErrorMessage(err) }));
 }
 
 export async function handleTestConnection({ client, url, username, password }) {
@@ -258,6 +269,9 @@ export async function handleClientTorrentList(message) {
   const key = statusCacheKey(message);
   const cache = statusCache.get(key) || new Map();
   const now = Date.now();
+  for (const [hash, entry] of cache) {
+    if (now - entry.at >= STATUS_CACHE_TTL_MS) cache.delete(hash);
+  }
   const missing = fresh
     ? wanted
     : wanted.filter((hash) => !(now - (cache.get(hash)?.at || 0) < STATUS_CACHE_TTL_MS));

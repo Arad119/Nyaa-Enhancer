@@ -8,6 +8,7 @@ import {
   probeAlternateClients,
   rememberSession,
   sessionKey,
+  shareSessionCheck,
   wrongClientResult,
 } from "./detect.js";
 
@@ -128,10 +129,12 @@ async function ensureDelugeDaemon(baseUrl) {
 async function ensureDelugeSession(baseUrl, password) {
   const key = sessionKey("deluge", baseUrl);
   if (getSession(key)) return { ok: true, key, cached: true };
-  const check = await testDeluge(baseUrl, password);
-  if (!check.ok) return check;
-  rememberSession(key);
-  return { ok: true, key, cached: false };
+  return shareSessionCheck(key, password, async () => {
+    const check = await testDeluge(baseUrl, password);
+    if (!check.ok) return check;
+    rememberSession(key);
+    return { ok: true, key, cached: false };
+  });
 }
 
 async function delugeCall(baseUrl, method, params, id = 10) {

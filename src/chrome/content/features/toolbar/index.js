@@ -478,6 +478,9 @@ export async function downloadAllTorrents() {
 
 const DOWNLOAD_FETCH_TIMEOUT_MS = 20000;
 const DOWNLOAD_FILE_GAP_MS = 500;
+const DOWNLOAD_RATE_LIMIT_WAIT_MS = 15000;
+const DOWNLOAD_RATE_LIMIT_WAIT_MAX_MS = 60000;
+const DOWNLOAD_MAX_ATTEMPTS = 3;
 
 let torrentBatchDownloadBusy = false;
 
@@ -527,7 +530,10 @@ async function fetchTorrentBlob(url, userSignal) {
   try {
     const response = await fetch(url, { signal: timeoutController.signal });
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      const error = new Error(`HTTP error! status: ${response.status}`);
+      error.status = response.status;
+      error.retryAfterSeconds = Number(response.headers.get("Retry-After")) || 0;
+      throw error;
     }
     return await response.blob();
   } catch (error) {
@@ -546,10 +552,52 @@ async function fetchTorrentBlob(url, userSignal) {
   }
 }
 
+// Waits and tries again when Nyaa answers "too many requests", instead of
+// failing every remaining file.
+async function fetchTorrentBlobPatiently(url, signal, onWait) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchTorrentBlob(url, signal);
+    } catch (error) {
+      if (error?.status !== 429 || attempt >= DOWNLOAD_MAX_ATTEMPTS) throw error;
+      const waitMs = error.retryAfterSeconds
+        ? Math.min(error.retryAfterSeconds * 1000, DOWNLOAD_RATE_LIMIT_WAIT_MAX_MS)
+        : DOWNLOAD_RATE_LIMIT_WAIT_MS;
+      onWait?.(Math.ceil(waitMs / 1000));
+      await delayWithSignal(waitMs, signal);
+    }
+  }
+}
+
 function torrentDownloadFilename(torrent, prefs) {
   return prefs.useDisplayName
     ? sanitizeFilename(torrent.filename) + ".torrent"
     : torrent.url.split("/").pop();
+}
+
+// Two uploads can share a title; in a ZIP the second would replace the first.
+// Compared without case, like Windows does when unpacking.
+function uniqueFilename(filename, usedNames) {
+  const base = filename.replace(/\.torrent$/, "");
+  let name = filename;
+  for (let n = 2; usedNames.has(name.toLowerCase()); n++) {
+    name = `${base} (${n}).torrent`;
+  }
+  usedNames.add(name.toLowerCase());
+  return name;
+}
+
+function saveBlobAs(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  // The browser reads the blob after the click; freeing it at once can cancel
+  // the download.
+  setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
 }
 
 function finishCancelledDownload(progress, completedDownloads, total, { keptFiles = false } = {}) {
@@ -575,21 +623,26 @@ export async function downloadTorrentsAsZip(torrents, zipName) {
     let completedDownloads = 0;
     const failedNames = [];
     const savedItems = [];
+    const usedNames = new Set();
     const prefs = await loadStoredPreferences();
 
     progress.setText(`Progress: 0/${torrents.length} files`);
 
-    for (const torrent of torrents) {
+    for (const [index, torrent] of torrents.entries()) {
       if (abortSignal.aborted) break;
       try {
-        if (completedDownloads > 0) {
+        if (index > 0) {
           await delayWithSignal(DOWNLOAD_FILE_GAP_MS, abortSignal);
         }
 
-        const blob = await fetchTorrentBlob(torrent.url, abortSignal);
+        const blob = await fetchTorrentBlobPatiently(torrent.url, abortSignal, (seconds) =>
+          progress.setText(
+            `Nyaa is rate limiting requests. Waiting ${seconds}s (${completedDownloads}/${torrents.length} files)`,
+          ),
+        );
         const base64Data = await blobToBase64(blob);
         zip.file(
-          torrentDownloadFilename(torrent, prefs),
+          uniqueFilename(torrentDownloadFilename(torrent, prefs), usedNames),
           base64Data.split(",")[1],
           { base64: true },
         );
@@ -637,14 +690,7 @@ export async function downloadTorrentsAsZip(torrents, zipName) {
       return;
     }
 
-    const zipUrl = URL.createObjectURL(zipBlob);
-    const link = document.createElement("a");
-    link.href = zipUrl;
-    link.download = zipName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(zipUrl);
+    saveBlobAs(zipBlob, zipName);
     if (savedItems.length) recordHistoryAction("download", savedItems);
 
     progress.setCancelVisible(false);
@@ -683,19 +729,16 @@ export async function downloadIndividualTorrents(torrents) {
 
   progress.setText(`Progress: 0/${torrents.length} files`);
 
-  for (const torrent of torrents) {
+  for (const [index, torrent] of torrents.entries()) {
     if (abortSignal.aborted) break;
     try {
-      const blob = await fetchTorrentBlob(torrent.url, abortSignal);
-      const filename = torrentDownloadFilename(torrent, prefs);
-
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(link.href);
+      if (index > 0) await delayWithSignal(DOWNLOAD_FILE_GAP_MS, abortSignal);
+      const blob = await fetchTorrentBlobPatiently(torrent.url, abortSignal, (seconds) =>
+        progress.setText(
+          `Nyaa is rate limiting requests. Waiting ${seconds}s (${completedDownloads}/${torrents.length} files)`,
+        ),
+      );
+      saveBlobAs(blob, torrentDownloadFilename(torrent, prefs));
 
       const saved = historyItemFromDownload(torrent);
       if (saved) savedItems.push(saved);

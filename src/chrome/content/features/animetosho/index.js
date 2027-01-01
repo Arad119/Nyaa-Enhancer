@@ -1,5 +1,6 @@
 import { loadStoredPreferences } from "../../../shared/prefs.js";
 import { areLinkActionsOrdered, ensureDescriptionTab, fetchUrlViaBackground, getOrCreateDescriptionPanelBody, getTorrentInfoHashFromRow, getTorrentLinkCell, isNyaaTorrentDataRow, showNotification, switchDescriptionPanelTab, updateTorrentRowLinkActions } from "../../internal.js";
+import { removeActiveContent } from "../../core/html.js";
 import {
   mergeAnimetoshoSeries,
   seriesFromAnimetoshoHtml,
@@ -309,6 +310,8 @@ export async function addAnimetoshoComments() {
       noComments.textContent = "No comments found on AnimeTosho.";
       toshoCommentsContainer.appendChild(noComments);
     } else {
+      removeActiveContent(toshoComments);
+
       function filterComments(node) {
         const result = [];
         for (const child of node.childNodes) {

@@ -28,7 +28,7 @@ You can remove all of this at any time from **Settings → Your data** (Backup &
 To provide its features, the extension makes requests directly from your browser to:
 
 - **The Nyaa site you are using** (nyaa.si, sukebei.nyaa.si or a supported mirror), to load pages, RSS feeds and torrent files.
-- **Metadata services, only when you use the feature that needs them:** AnimeTosho, ameNZB, nekoBT, Tsukihime, releases.moe (SeaDex), The Movie Database (TMDB), Tenrai, AniList, TheXEM and animeapi.my.id. These receive only what a lookup needs, such as an anime title, torrent hash or ID, plus whatever your browser sends with any normal web request (such as your IP address). Each service handles that under its own privacy policy.
+- **Metadata services, only when you use the feature that needs them:** AnimeTosho, ameNZB, nekoBT, Tsukihime, seadex.moe (SeaDex), The Movie Database (TMDB), Tenrai, AniList, TheXEM and animeapi.my.id. These receive only what a lookup needs, such as an anime title, torrent hash or ID, plus whatever your browser sends with any normal web request (such as your IP address). Each service handles that under its own privacy policy.
 
 Images such as cover art may be loaded from these services' image servers when shown.
 
